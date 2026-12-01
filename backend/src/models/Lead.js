@@ -1,0 +1,76 @@
+import mongoose from 'mongoose';
+
+export const LEAD_STATUSES = ['NEW', 'QUALIFIED', 'CONTACTED', 'FOLLOW_UP', 'CONVERTED', 'LOST'];
+export const LEAD_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
+export const LEAD_SOURCES = [
+  'WEBSITE',
+  'FACEBOOK',
+  'INSTAGRAM',
+  'GOOGLE_ADS',
+  'WHATSAPP',
+  'REFERRAL',
+  'MANUAL',
+  'OTHER',
+];
+
+export const AI_LABELS = ['HOT', 'WARM', 'COLD'];
+
+// International (E.164) format: "+" then 8-15 digits, e.g. +971501234567.
+export const PHONE_REGEX = /^\+[1-9]\d{7,14}$/;
+
+const leadSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    // Stored lowercased and trimmed so duplicate checks compare like with like.
+    email: { type: String, trim: true, lowercase: true },
+    phone: { type: String, trim: true, match: PHONE_REGEX },
+    source: { type: String, required: true, enum: LEAD_SOURCES },
+    businessType: { type: String, trim: true },
+    requirements: { type: String, trim: true },
+    budget: { type: Number, min: 0 },
+    status: { type: String, enum: LEAD_STATUSES, default: 'NEW' },
+    priority: { type: String, enum: LEAD_PRIORITIES, default: 'MEDIUM' },
+    assignedTo: { type: String, trim: true },
+    // Last time a *person* contacted the lead. Automatic follow-ups stop once this is set.
+    lastContactedAt: { type: Date },
+
+    // Filled in by the lead.score job (services/ai.service.js). Empty until scored.
+    aiScore: {
+      score: { type: Number, min: 0, max: 100 }, // 0-100, higher = more likely to buy
+      label: { type: String, enum: AI_LABELS },
+      reason: { type: String },
+      model: { type: String },
+      scoredAt: { type: Date },
+    },
+
+    // Automatic follow-up emails already sent to this lead (lead.follow_up jobs).
+    followUps: [
+      {
+        _id: false,
+        number: { type: Number, required: true }, // 1st, 2nd, ... follow-up
+        to: { type: String, required: true },
+        subject: { type: String, required: true },
+        body: { type: String, required: true },
+        sentAt: { type: Date, required: true },
+      },
+    ],
+  },
+  {
+    timestamps: true, // createdAt / updatedAt
+    versionKey: false,
+  },
+);
+
+// Duplicate detection: "same email/phone created recently".
+leadSchema.index({ email: 1, createdAt: -1 });
+leadSchema.index({ phone: 1, createdAt: -1 });
+
+// Listing: filter by one field, newest first.
+leadSchema.index({ createdAt: -1 });
+leadSchema.index({ status: 1, createdAt: -1 });
+leadSchema.index({ priority: 1, createdAt: -1 });
+leadSchema.index({ source: 1, createdAt: -1 });
+// "Hottest leads first".
+leadSchema.index({ 'aiScore.score': -1, createdAt: -1 });
+
+export const Lead = mongoose.model('Lead', leadSchema);

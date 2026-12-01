@@ -1,0 +1,58 @@
+import { env } from './config/env.js';
+import { connectDatabase, disconnectDatabase } from './config/database.js';
+import { createApp } from './app.js';
+import { startDispatcher, stopDispatcher } from './services/automation.service.js';
+
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+async function start() {
+  await connectDatabase();
+
+  const app = createApp();
+  // Express 5 passes listen errors (e.g. EADDRINUSE) to this callback instead of throwing.
+  const server = app.listen(env.port, async (err) => {
+    if (err) {
+      console.error(`[server] cannot listen on port ${env.port}: ${err.code || err.message}`);
+      await disconnectDatabase();
+      process.exit(1);
+    }
+    console.log(`[server] listening on http://localhost:${env.port} (${env.nodeEnv})`);
+    startDispatcher();
+  });
+
+  let shuttingDown = false;
+
+  // Stop accepting new connections, let in-flight requests finish, then close the DB.
+  async function shutdown(reason, exitCode = 0) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[server] shutting down (${reason})`);
+
+    // Safety net: exit even if something hangs.
+    setTimeout(() => {
+      console.error('[server] shutdown timed out, forcing exit');
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS).unref();
+
+    server.close(async () => {
+      await stopDispatcher();
+      await disconnectDatabase();
+      console.log('[server] stopped');
+      process.exit(exitCode);
+    });
+    // Drop idle keep-alive connections so server.close() can finish.
+    server.closeIdleConnections();
+  }
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('unhandledRejection', (err) => {
+    console.error('[server] unhandled rejection:', err);
+    shutdown('unhandledRejection', 1);
+  });
+}
+
+start().catch((err) => {
+  console.error('[server] failed to start:', err.message);
+  process.exit(1);
+});

@@ -1,0 +1,517 @@
+{
+  "info": {
+    "name": "LeadFlow API",
+    "description": "LeadFlow backend API. Run top to bottom: 'Create lead' stores leadId, and later requests use it.\nEach run generates a unique email/phone, so the duplicate check never blocks a re-run.\nSelect the 'LeadFlow Local' environment (baseUrl = http://localhost:5000/api).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "leadId",
+      "value": ""
+    },
+    {
+      "key": "eventId",
+      "value": ""
+    },
+    {
+      "key": "email",
+      "value": ""
+    },
+    {
+      "key": "phone",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('API and database are up', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().services.database).to.eql('up');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Leads",
+      "item": [
+        {
+          "name": "Create lead",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "// Unique contact details per run, so the duplicate check doesn't block re-runs.",
+                  "const n = Date.now();",
+                  "pm.collectionVariables.set('email', `john.${n}@example.com`);",
+                  "pm.collectionVariables.set('phone', `+1555${String(n).slice(-7)}`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const lead = pm.response.json().data;",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('defaults applied', () => {",
+                  "  pm.expect(lead.status).to.eql('NEW');",
+                  "  pm.expect(lead.priority).to.eql('MEDIUM');",
+                  "});",
+                  "pm.collectionVariables.set('leadId', lead._id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/leads",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"John Smith\",\n  \"email\": \"{{email}}\",\n  \"phone\": \"{{phone}}\",\n  \"source\": \"WEBSITE\",\n  \"businessType\": \"REAL_ESTATE\",\n  \"requirements\": \"Looking for a residential property\",\n  \"budget\": 250000\n}"
+            }
+          }
+        },
+        {
+          "name": "Create lead - duplicate (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 DUPLICATE_LEAD pointing at the first lead', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "  const err = pm.response.json().error;",
+                  "  pm.expect(err.code).to.eql('DUPLICATE_LEAD');",
+                  "  pm.expect(err.details.existingLeadId).to.eql(pm.collectionVariables.get('leadId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/leads",
+            "description": "Same email as 'Create lead', in different case: still a duplicate.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"John Again\",\n  \"email\": \"  {{email}}  \",\n  \"source\": \"FACEBOOK\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create lead - invalid (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('400 with one entry per problem', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  const fields = pm.response.json().error.details.map(d => d.field);",
+                  "  pm.expect(fields).to.include.members(['name', 'source', 'budget', 'emial']);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/leads",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"source\": \"TV\",\n  \"budget\": -5,\n  \"emial\": \"typo@example.com\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List leads",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 with data and pagination', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.data).to.be.an('array');",
+                  "  pm.expect(body.pagination).to.include.keys('page', 'limit', 'total', 'totalPages');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/leads?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "leads"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                },
+                {
+                  "key": "status",
+                  "value": "NEW",
+                  "disabled": true,
+                  "description": "NEW | QUALIFIED | CONTACTED | FOLLOW_UP | CONVERTED | LOST"
+                },
+                {
+                  "key": "priority",
+                  "value": "HIGH",
+                  "disabled": true,
+                  "description": "LOW | MEDIUM | HIGH"
+                },
+                {
+                  "key": "source",
+                  "value": "WEBSITE",
+                  "disabled": true,
+                  "description": "WEBSITE | FACEBOOK | INSTAGRAM | GOOGLE_ADS | WHATSAPP | REFERRAL | MANUAL | OTHER"
+                },
+                {
+                  "key": "search",
+                  "value": "john",
+                  "disabled": true,
+                  "description": "Part of name, email or phone"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search leads",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('finds the lead just created', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const ids = pm.response.json().data.map(l => l._id);",
+                  "  pm.expect(ids).to.include(pm.collectionVariables.get('leadId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/leads?search={{email}}&status=NEW&source=WEBSITE",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "leads"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "{{email}}"
+                },
+                {
+                  "key": "status",
+                  "value": "NEW"
+                },
+                {
+                  "key": "source",
+                  "value": "WEBSITE"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get lead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 with the lead', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data._id).to.eql(pm.collectionVariables.get('leadId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/leads/{{leadId}}"
+          }
+        },
+        {
+          "name": "Get lead - not found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('404 NOT_FOUND', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/leads/000000000000000000000000"
+          }
+        },
+        {
+          "name": "Update lead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('fields updated', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const lead = pm.response.json().data;",
+                  "  pm.expect(lead.assignedTo).to.eql('sara');",
+                  "  pm.expect(lead.priority).to.eql('HIGH');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/leads/{{leadId}}",
+            "description": "Any of: name, email, phone, source, businessType, requirements, budget, priority, assignedTo, lastContactedAt. Status has its own endpoint.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignedTo\": \"sara\",\n  \"priority\": \"HIGH\",\n  \"lastContactedAt\": \"2026-11-28T10:30:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Update lead status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status changed', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().data.status).to.eql('CONTACTED');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/leads/{{leadId}}/status",
+            "description": "status: NEW | QUALIFIED | CONTACTED | FOLLOW_UP | CONVERTED | LOST",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CONTACTED\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List leads by AI score",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"200, sorted by score (highest first)\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const scores = pm.response.json().data.map((l) => (l.aiScore ? l.aiScore.score : -1));",
+                  "  pm.expect(scores).to.eql([...scores].sort((a, b) => b - a));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/leads?sort=score&limit=20"
+          }
+        },
+        {
+          "name": "Re-score lead (AI)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// 202 = queued (the score appears on the lead a few seconds later). 409 AI_DISABLED = no OPENAI_API_KEY.",
+                  "pm.test(\"202 queued, or 409 when AI is off\", () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([202, 409]);",
+                  "  if (pm.response.code === 202) pm.expect(pm.response.json().data.eventType).to.eql(\"lead.score\");",
+                  "  else pm.expect(pm.response.json().error.code).to.eql(\"AI_DISABLED\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/leads/{{leadId}}/score"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Automation events",
+      "item": [
+        {
+          "name": "Events for lead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const events = pm.response.json().data;",
+                  "const created = events.find((e) => e.eventType === \"lead.created\");",
+                  "pm.test(\"one lead.created event exists\", () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(events.filter((e) => e.eventType === \"lead.created\")).to.have.lengthOf(1);",
+                  "});",
+                  "if (created) pm.collectionVariables.set(\"eventId\", created.eventId);",
+                  "// With AI on there are also lead.score and lead.follow_up jobs. They run in the background;",
+                  "// re-send this request to see their status change.",
+                  "console.log(events.map((e) => `${e.eventType} ${e.status} ${e.result || e.lastError || \"\"}`).join(\"\\n\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/automation-events?leadId={{leadId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "automation-events"
+              ],
+              "query": [
+                {
+                  "key": "leadId",
+                  "value": "{{leadId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "List events",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/automation-events?status=FAILED",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "automation-events"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "FAILED",
+                  "description": "PENDING | PROCESSING | DELIVERED | FAILED"
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Retry event",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// 200 if the event was FAILED (re-queued), 409 if it isn't FAILED (e.g. already DELIVERED).",
+                  "pm.test('200 re-queued or 409 not retryable', () => pm.expect(pm.response.code).to.be.oneOf([200, 409]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/automation-events/{{eventId}}/retry",
+            "description": "Only FAILED events can be retried. Set eventId (collection variable) to a FAILED event's eventId."
+          }
+        }
+      ]
+    }
+  ]
+}

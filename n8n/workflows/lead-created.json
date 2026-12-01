@@ -1,0 +1,229 @@
+{
+  "id": "LeadFlowNewLead1",
+  "name": "LeadFlow - New Lead Trigger",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "id": "5b0c1c84-1f0e-4a43-9a43-0d1d9c2a0001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "7d0f2b8e-6c1a-4f55-9e2b-1eadf1000001",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "leadflow/lead-created",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "LeadFlowWebhook1",
+          "name": "LeadFlow Webhook Secret"
+        }
+      }
+    },
+    {
+      "id": "5b0c1c84-1f0e-4a43-9a43-0d1d9c2a0002",
+      "name": "Validate & Deduplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// 1. Validate the event structure.\nconst body = $input.first().json.body ?? {};\nconst data = body.data ?? {};\nconst errors = [];\n\nif (typeof body.eventId !== 'string' || body.eventId === '') errors.push('eventId is required');\nif (body.eventType !== 'lead.created') errors.push('eventType must be \"lead.created\"');\nif (!body.timestamp || Number.isNaN(Date.parse(body.timestamp))) errors.push('timestamp must be an ISO date');\nif (!data.leadId) errors.push('data.leadId is required');\nif (!data.name) errors.push('data.name is required');\nif (!data.source) errors.push('data.source is required');\nif (!data.email && !data.phone) errors.push('data.email or data.phone is required');\n\nif (errors.length > 0) {\n  return [{ json: { result: 'invalid', errors } }];\n}\n\n// 2. Skip events already processed. The backend retries when it gets no 2xx\n//    (e.g. a timeout after n8n already handled the event), so the same eventId can arrive twice.\n//    Static data persists between production executions of this workflow; keep the last 1000 IDs.\nconst store = $getWorkflowStaticData('global');\nstore.processedEventIds = store.processedEventIds ?? [];\n\nif (store.processedEventIds.includes(body.eventId)) {\n  return [{ json: { result: 'duplicate', eventId: body.eventId } }];\n}\nstore.processedEventIds.push(body.eventId);\nif (store.processedEventIds.length > 1000) {\n  store.processedEventIds.splice(0, store.processedEventIds.length - 1000);\n}\n\n// 3. Extract the lead information.\nreturn [{\n  json: {\n    result: 'accepted',\n    eventId: body.eventId,\n    eventType: body.eventType,\n    occurredAt: body.timestamp,\n    receivedAt: new Date().toISOString(),\n    lead: {\n      id: data.leadId,\n      name: data.name,\n      email: data.email ?? null,\n      phone: data.phone ?? null,\n      source: data.source,\n      businessType: data.businessType ?? null,\n      requirements: data.requirements ?? null,\n      budget: data.budget ?? null,\n      priority: data.priority ?? null\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "5b0c1c84-1f0e-4a43-9a43-0d1d9c2a0003",
+      "name": "Route by Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ { accepted: 0, duplicate: 1, invalid: 2 }[$json.result] }}"
+      }
+    },
+    {
+      "id": "5b0c1c84-1f0e-4a43-9a43-0d1d9c2a0004",
+      "name": "Log Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "// The full event is also kept in n8n's execution history (Executions tab).\nconst e = $input.first().json;\nconsole.log(`[leadflow] ${e.eventType} ${e.eventId} lead=${e.lead.id} source=${e.lead.source}`);\nreturn $input.all();"
+      }
+    },
+    {
+      "id": "5b0c1c84-1f0e-4a43-9a43-0d1d9c2a0005",
+      "name": "Respond Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        -160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'accepted', eventId: $json.eventId } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "5b0c1c84-1f0e-4a43-9a43-0d1d9c2a0008",
+      "name": "Email Sales Team",
+      "notes": "Runs after the webhook has already answered, so a mail problem never blocks or re-triggers delivery from the backend. Failures show up in the Executions tab. Plain text on purpose: lead data can't inject HTML.",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        -160
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "resource": "email",
+        "operation": "send",
+        "fromEmail": "LeadFlow <notifications@leadflow.local>",
+        "toEmail": "sales@leadflow.local",
+        "subject": "=New lead: {{ $('Validate & Deduplicate').first().json.lead.name }} ({{ $('Validate & Deduplicate').first().json.lead.source }})",
+        "emailFormat": "text",
+        "text": "=A new lead just arrived in LeadFlow.\n\nName:          {{ $('Validate & Deduplicate').first().json.lead.name }}\nEmail:         {{ $('Validate & Deduplicate').first().json.lead.email ?? '-' }}\nPhone:         {{ $('Validate & Deduplicate').first().json.lead.phone ?? '-' }}\nSource:        {{ $('Validate & Deduplicate').first().json.lead.source }}\nBusiness type: {{ $('Validate & Deduplicate').first().json.lead.businessType ?? '-' }}\nBudget:        {{ $('Validate & Deduplicate').first().json.lead.budget != null ? $('Validate & Deduplicate').first().json.lead.budget.toLocaleString('en-US') : '-' }}\nPriority:      {{ $('Validate & Deduplicate').first().json.lead.priority ?? '-' }}\n\nRequirements:\n{{ $('Validate & Deduplicate').first().json.lead.requirements ?? '-' }}\n\nLead ID:  {{ $('Validate & Deduplicate').first().json.lead.id }}\nEvent ID: {{ $('Validate & Deduplicate').first().json.eventId }}\nCreated:  {{ $('Validate & Deduplicate').first().json.occurredAt }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "LeadFlowSmtpMail",
+          "name": "LeadFlow SMTP (Mailpit)"
+        }
+      }
+    },
+    {
+      "id": "5b0c1c84-1f0e-4a43-9a43-0d1d9c2a0006",
+      "name": "Respond Duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'duplicate', eventId: $json.eventId } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "5b0c1c84-1f0e-4a43-9a43-0d1d9c2a0007",
+      "name": "Respond Invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'invalid', errors: $json.errors } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate & Deduplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Deduplicate": {
+      "main": [
+        [
+          {
+            "node": "Route by Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Result": {
+      "main": [
+        [
+          {
+            "node": "Log Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Event": {
+      "main": [
+        [
+          {
+            "node": "Respond Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Accepted": {
+      "main": [
+        [
+          {
+            "node": "Email Sales Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

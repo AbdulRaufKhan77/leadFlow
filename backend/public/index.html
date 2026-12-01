@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LeadFlow Test Console</title>
+<!--
+  Development test page for the LeadFlow API. Plain HTML + JS, no build step.
+  Served by the backend at http://localhost:5000/ (same origin, so no CORS needed).
+  The real dashboard (Next.js) is a later phase.
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --text: #1d2330; --muted: #6b7280; --border: #e3e6eb;
+    --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 17px; margin: 0; }
+  main { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+  h2 { font-size: 14px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+  input, select, textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; background: #fff; }
+  textarea { resize: vertical; min-height: 52px; }
+  button { padding: 6px 12px; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; font: inherit; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
+  .row > * { flex: 1; min-width: 110px; }
+  .row > button { flex: 0 0 auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  tbody tr.clickable { cursor: pointer; }
+  tbody tr.clickable:hover, tbody tr.selected { background: #eef3ff; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #eef0f3; }
+  .pill.ok, .pill.DELIVERED, .pill.CONVERTED { background: #dcfce7; color: var(--ok); }
+  .pill.PENDING, .pill.PROCESSING, .pill.FOLLOW_UP, .pill.MEDIUM { background: #fef3c7; color: var(--warn); }
+  .pill.bad, .pill.FAILED, .pill.LOST, .pill.HIGH { background: #fee2e2; color: var(--bad); }
+  .pill.NEW, .pill.QUALIFIED, .pill.CONTACTED { background: #dbeafe; color: var(--accent); }
+  .pill.HOT { background: #fee2e2; color: var(--bad); }
+  .pill.WARM { background: #fef3c7; color: var(--warn); }
+  .pill.COLD { background: #e0f2fe; color: #0369a1; }
+  .email { background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; white-space: pre-wrap; font-size: 13px; }
+  .message { margin-top: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; display: none; white-space: pre-wrap; }
+  .message.show { display: block; }
+  .message.error { background: #fee2e2; color: var(--bad); }
+  .message.success { background: #dcfce7; color: var(--ok); }
+  .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+  dl { display: grid; grid-template-columns: 130px 1fr; gap: 4px 10px; margin: 0 0 12px; }
+  dt { color: var(--muted); font-size: 12px; }
+  dd { margin: 0; word-break: break-word; }
+  code { font-size: 12px; background: #f1f3f5; padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>LeadFlow Test Console</h1>
+  <div class="small">API <span id="health" class="pill">checking…</span></div>
+</header>
+
+<main>
+  <!-- Left column: create form -->
+  <div>
+    <section>
+      <h2>New lead</h2>
+      <form id="create-form">
+        <label>Name *</label>
+        <input name="name" required>
+        <label>Email</label>
+        <input name="email" type="text" placeholder="john@example.com">
+        <label>Phone (international)</label>
+        <input name="phone" placeholder="+971501234567">
+        <label>Source *</label>
+        <select name="source" class="source-options" required></select>
+        <label>Business type</label>
+        <input name="businessType" placeholder="REAL_ESTATE">
+        <label>Requirements</label>
+        <textarea name="requirements"></textarea>
+        <div class="row">
+          <div><label>Budget</label><input name="budget" type="number" min="0"></div>
+          <div><label>Priority</label><select name="priority" class="priority-options"><option value="">(default)</option></select></div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button type="submit">Create lead</button>
+          <button type="button" class="secondary" id="fill-sample">Fill sample</button>
+        </div>
+      </form>
+      <div id="create-msg" class="message"></div>
+      <p class="small muted">Email or phone is required. A lead with the same email or phone within 24h is rejected as a duplicate.</p>
+    </section>
+  </div>
+
+  <!-- Right column: list, detail, events -->
+  <div>
+    <section>
+      <h2>Leads</h2>
+      <form id="filter-form" class="row">
+        <div><label>Search</label><input name="search" placeholder="name, email or phone"></div>
+        <div><label>Status</label><select name="status" class="status-options"><option value="">All</option></select></div>
+        <div><label>Priority</label><select name="priority" class="priority-options"><option value="">All</option></select></div>
+        <div><label>Source</label><select name="source" class="source-options"><option value="">All</option></select></div>
+        <div><label>AI label</label><select name="aiLabel" class="ai-label-options"><option value="">All</option></select></div>
+        <div><label>Sort</label><select name="sort"><option value="newest">Newest first</option><option value="score">Highest AI score</option></select></div>
+        <button type="submit">Apply</button>
+      </form>
+      <table style="margin-top:10px">
+        <thead><tr><th>Name</th><th>Contact</th><th>Source</th><th>Status</th><th>Priority</th><th>AI score</th><th>Created</th></tr></thead>
+        <tbody id="leads-body"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+      </table>
+      <div class="pager">
+        <span id="page-info" class="small muted"></span>
+        <span>
+          <button class="secondary" id="prev-page">‹ Prev</button>
+          <button class="secondary" id="next-page">Next ›</button>
+        </span>
+      </div>
+      <div id="list-msg" class="message"></div>
+    </section>
+
+    <section id="detail" hidden>
+      <h2>Lead details</h2>
+      <dl id="detail-fields"></dl>
+
+      <div class="row">
+        <div><label>Status</label><select id="status-select" class="status-options"></select></div>
+        <button id="save-status">Update status</button>
+      </div>
+
+      <form id="edit-form" style="margin-top:8px">
+        <div class="row">
+          <div><label>Assigned to</label><input name="assignedTo"></div>
+          <div><label>Priority</label><select name="priority" class="priority-options"></select></div>
+          <div><label>Budget</label><input name="budget" type="number" min="0"></div>
+        </div>
+        <label>Requirements</label>
+        <textarea name="requirements"></textarea>
+        <div class="row" style="margin-top:10px">
+          <button type="submit">Save changes</button>
+          <button type="button" class="secondary" id="mark-contacted">Set last contacted = now</button>
+        </div>
+      </form>
+      <div id="detail-msg" class="message"></div>
+
+      <h2 style="margin-top:16px">AI</h2>
+      <div id="ai-panel"></div>
+      <button class="secondary" id="rescore" style="margin-top:8px">Re-score with AI</button>
+
+      <h2 style="margin-top:16px">Follow-up emails sent</h2>
+      <div id="follow-ups"></div>
+
+      <h2 style="margin-top:16px">Jobs for this lead</h2>
+      <table>
+        <thead><tr><th>Event</th><th>Status</th><th>Attempts</th><th>Result / last error</th><th></th></tr></thead>
+        <tbody id="lead-events-body"></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Outbox (all events) <span class="small muted" style="text-transform:none">auto-refreshes every 5s</span></h2>
+      <div class="row">
+        <div><label>Status</label><select id="event-status-filter"><option value="">All</option></select></div>
+      </div>
+      <table style="margin-top:10px">
+        <thead><tr><th>Event</th><th>Lead</th><th>Status</th><th>Attempts</th><th>Next attempt / done</th><th>Result / last error</th><th></th></tr></thead>
+        <tbody id="events-body"></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+
+<script>
+const API = '/api';
+const STATUSES = ['NEW', 'QUALIFIED', 'CONTACTED', 'FOLLOW_UP', 'CONVERTED', 'LOST'];
+const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH'];
+const SOURCES = ['WEBSITE', 'FACEBOOK', 'INSTAGRAM', 'GOOGLE_ADS', 'WHATSAPP', 'REFERRAL', 'MANUAL', 'OTHER'];
+const EVENT_STATUSES = ['PENDING', 'PROCESSING', 'DELIVERED', 'FAILED'];
+const AI_LABELS = ['HOT', 'WARM', 'COLD'];
+
+const state = { page: 1, limit: 10, filters: {}, selectedId: null };
+const $ = (sel) => document.querySelector(sel);
+
+// ---------- helpers ----------
+
+// All API calls go through here. Throws an Error carrying the API's error body.
+async function api(path, options = {}) {
+  const res = await fetch(API + path, {
+    ...options,
+    headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(body.error?.message || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.body = body.error;
+    throw err;
+  }
+  return body;
+}
+
+// User data is always escaped before going into innerHTML.
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+function pill(value) {
+  return value ? `<span class="pill ${esc(value)}">${esc(value)}</span>` : '';
+}
+
+function fmtDate(value) {
+  return value ? new Date(value).toLocaleString() : '';
+}
+
+function showMessage(el, type, text) {
+  el.className = `message show ${type}`;
+  el.textContent = text;
+  if (type === 'success') setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+function errorText(err) {
+  let text = `${err.status ? err.status + ' ' : ''}${err.body?.code || 'ERROR'}: ${err.message}`;
+  if (Array.isArray(err.body?.details)) {
+    text += '\n' + err.body.details.map((d) => `• ${d.field || '(body)'}: ${d.message}`).join('\n');
+  } else if (err.body?.details) {
+    text += '\n' + JSON.stringify(err.body.details, null, 2);
+  }
+  return text;
+}
+
+// Turns form inputs into a JSON body: skips empty fields, converts budget to a number.
+function formToBody(form) {
+  const body = {};
+  for (const [key, raw] of new FormData(form)) {
+    const value = raw.trim();
+    if (value === '') continue;
+    body[key] = key === 'budget' ? Number(value) : value;
+  }
+  return body;
+}
+
+function fillSelects(cls, values) {
+  document.querySelectorAll(cls).forEach((select) => {
+    select.insertAdjacentHTML('beforeend', values.map((v) => `<option value="${v}">${v}</option>`).join(''));
+  });
+}
+
+// ---------- health ----------
+
+async function checkHealth() {
+  const el = $('#health');
+  try {
+    const res = await fetch(API + '/health');
+    const body = await res.json();
+    el.className = `pill ${res.ok ? 'ok' : 'bad'}`;
+    el.textContent = res.ok ? 'up · database up' : `degraded · database ${body.services?.database}`;
+  } catch {
+    el.className = 'pill bad';
+    el.textContent = 'unreachable';
+  }
+}
+
+// ---------- create ----------
+
+$('#create-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('#create-msg');
+  try {
+    const { data } = await api('/leads', { method: 'POST', body: formToBody(e.target) });
+    showMessage(msg, 'success', `Created ${data.name} (${data._id})`);
+    e.target.reset();
+    state.page = 1;
+    await loadLeads();
+    selectLead(data._id);
+    loadEvents();
+  } catch (err) {
+    showMessage(msg, 'error', errorText(err));
+  }
+});
+
+$('#fill-sample').addEventListener('click', () => {
+  const n = Date.now();
+  const f = $('#create-form');
+  f.name.value = 'John Smith';
+  f.email.value = `john.${n}@example.com`;
+  f.phone.value = `+1555${String(n).slice(-7)}`;
+  f.source.value = 'WEBSITE';
+  f.businessType.value = 'REAL_ESTATE';
+  f.requirements.value = '3-bedroom villa with a garden, ready to move within 2 months';
+  f.budget.value = 2500000;
+});
+
+// ---------- list ----------
+
+async function loadLeads() {
+  const params = new URLSearchParams({ page: state.page, limit: state.limit, ...state.filters });
+  const tbody = $('#leads-body');
+  try {
+    const { data, pagination } = await api('/leads?' + params);
+    tbody.innerHTML = data.length
+      ? data.map((l) => `
+          <tr class="clickable ${l._id === state.selectedId ? 'selected' : ''}" data-id="${esc(l._id)}">
+            <td>${esc(l.name)}</td>
+            <td class="small">${esc(l.email)}${l.email && l.phone ? '<br>' : ''}${esc(l.phone)}</td>
+            <td>${esc(l.source)}</td>
+            <td>${pill(l.status)}</td>
+            <td>${pill(l.priority)}</td>
+            <td>${l.aiScore?.label ? `${esc(l.aiScore.score)} ${pill(l.aiScore.label)}` : '<span class="muted small">—</span>'}</td>
+            <td class="small muted">${fmtDate(l.createdAt)}</td>
+          </tr>`).join('')
+      : '<tr><td colspan="7" class="muted">No leads match.</td></tr>';
+    $('#page-info').textContent = `Page ${pagination.page} of ${Math.max(pagination.totalPages, 1)} · ${pagination.total} leads`;
+    $('#prev-page').disabled = pagination.page <= 1;
+    $('#next-page').disabled = pagination.page >= pagination.totalPages;
+  } catch (err) {
+    showMessage($('#list-msg'), 'error', errorText(err));
+  }
+}
+
+$('#leads-body').addEventListener('click', (e) => {
+  const row = e.target.closest('tr[data-id]');
+  if (row) selectLead(row.dataset.id);
+});
+
+$('#filter-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  state.filters = formToBody(e.target);
+  state.page = 1;
+  loadLeads();
+});
+
+$('#prev-page').addEventListener('click', () => { state.page--; loadLeads(); });
+$('#next-page').addEventListener('click', () => { state.page++; loadLeads(); });
+
+// ---------- detail ----------
+
+async function selectLead(id) {
+  state.selectedId = id;
+  document.querySelectorAll('#leads-body tr').forEach((tr) => tr.classList.toggle('selected', tr.dataset.id === id));
+  try {
+    const { data: lead } = await api('/leads/' + id);
+    renderLead(lead);
+    loadLeadEvents();
+  } catch (err) {
+    showMessage($('#detail-msg'), 'error', errorText(err));
+  }
+}
+
+function renderLead(lead) {
+  $('#detail').hidden = false;
+  const rows = [
+    ['ID', `<code>${esc(lead._id)}</code>`],
+    ['Name', esc(lead.name)],
+    ['Email', esc(lead.email)],
+    ['Phone', esc(lead.phone)],
+    ['Source', esc(lead.source)],
+    ['Business type', esc(lead.businessType)],
+    ['Status', pill(lead.status)],
+    ['Priority', pill(lead.priority)],
+    ['Assigned to', esc(lead.assignedTo)],
+    ['Budget', lead.budget != null ? esc(lead.budget.toLocaleString()) : ''],
+    ['Requirements', esc(lead.requirements)],
+    ['Last contacted', fmtDate(lead.lastContactedAt)],
+    ['Created', fmtDate(lead.createdAt)],
+    ['Updated', fmtDate(lead.updatedAt)],
+  ];
+  $('#detail-fields').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v || '<span class="muted">—</span>'}</dd>`).join('');
+  $('#status-select').value = lead.status;
+  const f = $('#edit-form');
+  f.assignedTo.value = lead.assignedTo ?? '';
+  f.priority.value = lead.priority ?? 'MEDIUM';
+  f.budget.value = lead.budget ?? '';
+  f.requirements.value = lead.requirements ?? '';
+  renderAi(lead);
+}
+
+// AI score + follow-ups. Also refreshed every 5s, since both arrive in the background.
+function renderAi(lead) {
+  const ai = lead.aiScore;
+  $('#ai-panel').innerHTML = ai?.label
+    ? `<dl><dt>Score</dt><dd>${esc(ai.score)} / 100 ${pill(ai.label)}</dd>
+         <dt>Reason</dt><dd>${esc(ai.reason)}</dd>
+         <dt>Scored</dt><dd class="small muted">${fmtDate(ai.scoredAt)} · ${esc(ai.model)}</dd></dl>`
+    : '<p class="small muted">Not scored yet (see the lead.score job below).</p>';
+  const sent = lead.followUps ?? [];
+  $('#follow-ups').innerHTML = sent.length
+    ? sent.map((f) => `<div class="email"><b>#${esc(f.number)} · ${esc(f.subject)}</b>
+<span class="small muted">to ${esc(f.to)} · ${fmtDate(f.sentAt)}</span>
+
+${esc(f.body)}</div>`).join('')
+    : '<p class="small muted">None yet. Follow-ups go out automatically while the lead is NEW and nobody has contacted it.</p>';
+}
+
+async function refreshAi() {
+  if (!state.selectedId) return;
+  const { data } = await api('/leads/' + state.selectedId);
+  renderAi(data);
+}
+
+$('#rescore').addEventListener('click', async () => {
+  try {
+    await api(`/leads/${state.selectedId}/score`, { method: 'POST' });
+    showMessage($('#detail-msg'), 'success', 'Scoring queued: the new score appears in a few seconds');
+    loadLeadEvents();
+  } catch (err) {
+    showMessage($('#detail-msg'), 'error', errorText(err));
+  }
+});
+
+async function patchLead(path, body, successText) {
+  const msg = $('#detail-msg');
+  try {
+    const { data } = await api(`/leads/${state.selectedId}${path}`, { method: 'PATCH', body });
+    renderLead(data);
+    loadLeads();
+    showMessage(msg, 'success', successText);
+  } catch (err) {
+    showMessage(msg, 'error', errorText(err));
+  }
+}
+
+$('#save-status').addEventListener('click', () =>
+  patchLead('/status', { status: $('#status-select').value }, 'Status updated'));
+
+$('#edit-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  patchLead('', formToBody(e.target), 'Lead updated');
+});
+
+$('#mark-contacted').addEventListener('click', () =>
+  patchLead('', { lastContactedAt: new Date().toISOString() }, 'Last contacted set'));
+
+// ---------- events ----------
+
+function eventRow(ev, { showLead }) {
+  const when = ev.status === 'DELIVERED' ? fmtDate(ev.deliveredAt) : ev.status === 'PENDING' ? fmtDate(ev.nextAttemptAt) : '';
+  const type = ev.eventType + (ev.data?.followUpNumber ? ` #${ev.data.followUpNumber}` : '');
+  // Only lead.created carries the name; the AI jobs only carry the lead id.
+  const lead = ev.data?.name ?? `<code>${esc(ev.data?.leadId?.slice(-6))}</code>`;
+  const note = ev.lastError
+    ? `<span style="color:var(--bad)">${esc(ev.lastError)}</span>`
+    : `<span class="muted">${esc(ev.result)}</span>`;
+  return `
+    <tr>
+      <td class="small"><code>${esc(ev.eventId.slice(0, 8))}</code> ${esc(type)}</td>
+      ${showLead ? `<td class="small">${ev.data?.name ? esc(lead) : lead}</td>` : ''}
+      <td>${pill(ev.status)}</td>
+      <td>${esc(ev.attempts)}</td>
+      ${showLead ? `<td class="small muted">${when}</td>` : ''}
+      <td class="small">${note}</td>
+      <td>${ev.status === 'FAILED' ? `<button class="secondary retry" data-event="${esc(ev.eventId)}">Retry</button>` : ''}</td>
+    </tr>`;
+}
+
+async function loadLeadEvents() {
+  if (!state.selectedId) return;
+  const { data } = await api('/automation-events?leadId=' + state.selectedId);
+  $('#lead-events-body').innerHTML = data.length
+    ? data.map((ev) => eventRow(ev, { showLead: false })).join('')
+    : '<tr><td colspan="5" class="muted">No events.</td></tr>';
+}
+
+async function loadEvents() {
+  const status = $('#event-status-filter').value;
+  const params = new URLSearchParams({ limit: 20, ...(status && { status }) });
+  try {
+    const { data } = await api('/automation-events?' + params);
+    $('#events-body').innerHTML = data.length
+      ? data.map((ev) => eventRow(ev, { showLead: true })).join('')
+      : '<tr><td colspan="7" class="muted">No events.</td></tr>';
+  } catch {
+    // The health badge already shows when the API is down.
+  }
+}
+
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button.retry');
+  if (!btn) return;
+  btn.disabled = true;
+  try {
+    await api(`/automation-events/${btn.dataset.event}/retry`, { method: 'POST' });
+  } catch (err) {
+    alert(errorText(err));
+  }
+  loadEvents();
+  loadLeadEvents();
+});
+
+$('#event-status-filter').addEventListener('change', loadEvents);
+
+// ---------- start ----------
+
+fillSelects('.status-options', STATUSES);
+fillSelects('.priority-options', PRIORITIES);
+fillSelects('.source-options', SOURCES);
+fillSelects('.ai-label-options', AI_LABELS);
+$('#event-status-filter').insertAdjacentHTML('beforeend', EVENT_STATUSES.map((s) => `<option>${s}</option>`).join(''));
+
+checkHealth();
+loadLeads();
+loadEvents();
+setInterval(() => {
+  checkHealth();
+  loadEvents();
+  loadLeadEvents().catch(() => {});
+  refreshAi().catch(() => {});
+}, 5000);
+</script>
+</body>
+</html>
