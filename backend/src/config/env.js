@@ -13,6 +13,21 @@ export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 5000,
   mongodbUri: required('MONGODB_URI'),
+
+  // Key for the admin endpoints (everything except creating a lead and the health check).
+  // Sent as the X-API-Key header. Generate with: openssl rand -hex 32
+  apiKey: required('API_KEY'),
+  // Websites allowed to call the API from the browser, comma-separated, e.g.
+  // "https://yoursite.com,https://www.yoursite.com". Empty = none.
+  corsOrigins: (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/$/, ''))
+    .filter(Boolean),
+  // Public lead creation: max requests per IP per window.
+  leadRateLimitMax: Number(process.env.LEAD_RATE_LIMIT_MAX) || 10,
+  leadRateLimitWindowMinutes: Number(process.env.LEAD_RATE_LIMIT_WINDOW_MINUTES) || 15,
+  // true when running behind a proxy/load balancer, so req.ip is the visitor's IP.
+  trustProxy: process.env.TRUST_PROXY === 'true',
   // Leads with the same email or phone inside this window are rejected as duplicates. 0 = off.
   duplicateWindowHours: Number(process.env.DUPLICATE_WINDOW_HOURS ?? 24),
 
@@ -53,6 +68,10 @@ function parseNumberList(text) {
     throw new Error(`FOLLOW_UP_DELAYS_MINUTES must be a comma-separated list of numbers > 0, got "${text}"`);
   }
   return values;
+}
+
+if (env.apiKey.length < 16 || env.apiKey === 'change-me') {
+  throw new Error('API_KEY must be at least 16 characters (generate one with: openssl rand -hex 32)');
 }
 
 if (!Number.isFinite(env.duplicateWindowHours) || env.duplicateWindowHours < 0) {

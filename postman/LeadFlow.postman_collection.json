@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "LeadFlow API",
-    "description": "LeadFlow backend API. Run top to bottom: 'Create lead' stores leadId, and later requests use it.\nEach run generates a unique email/phone, so the duplicate check never blocks a re-run.\nSelect the 'LeadFlow Local' environment (baseUrl = http://localhost:5000/api).",
+    "description": "LeadFlow backend API. Run top to bottom: 'Create lead' stores leadId, and later requests use it.\nEach run generates a unique email/phone, so the duplicate check never blocks a re-run.\nSelect the 'LeadFlow Local' environment (baseUrl = http://localhost:5000/api).\nAdmin endpoints need the API key: set apiKey in the environment to API_KEY from backend/.env (it is sent as X-API-Key).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -152,6 +152,29 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"\",\n  \"source\": \"TV\",\n  \"budget\": -5,\n  \"emial\": \"typo@example.com\"\n}"
             }
+          }
+        },
+        {
+          "name": "List leads - no API key (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"401 without X-API-Key\", () => {",
+                  "  pm.response.to.have.status(401);",
+                  "  pm.expect(pm.response.json().error.code).to.eql(\"UNAUTHORIZED\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/leads"
           }
         },
         {
@@ -513,5 +536,25 @@
         }
       ]
     }
-  ]
+  ],
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-API-Key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{apiKey}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  }
 }

@@ -62,7 +62,10 @@
 
 <header>
   <h1>LeadFlow Test Console</h1>
-  <div class="small">API <span id="health" class="pill">checking…</span></div>
+  <div class="small row" style="flex:0 1 auto; align-items:center">
+    <input id="api-key" type="password" placeholder="API key (API_KEY in backend/.env)" style="width:280px" autocomplete="off">
+    <span>API <span id="health" class="pill">checking…</span></span>
+  </div>
 </header>
 
 <main>
@@ -188,11 +191,22 @@ const $ = (sel) => document.querySelector(sel);
 
 // ---------- helpers ----------
 
+// The admin endpoints need the API key. It's kept in this browser only (localStorage).
+const apiKeyInput = $('#api-key');
+try { apiKeyInput.value = localStorage.getItem('leadflowApiKey') ?? ''; } catch {}
+apiKeyInput.addEventListener('change', () => {
+  try { localStorage.setItem('leadflowApiKey', apiKeyInput.value.trim()); } catch {}
+  loadLeads();
+  loadEvents();
+});
+
 // All API calls go through here. Throws an Error carrying the API's error body.
 async function api(path, options = {}) {
+  const headers = { 'X-API-Key': apiKeyInput.value.trim() };
+  if (options.body) headers['Content-Type'] = 'application/json';
   const res = await fetch(API + path, {
     ...options,
-    headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
   const body = await res.json().catch(() => ({}));
@@ -315,6 +329,7 @@ async function loadLeads() {
             <td class="small muted">${fmtDate(l.createdAt)}</td>
           </tr>`).join('')
       : '<tr><td colspan="7" class="muted">No leads match.</td></tr>';
+    $('#list-msg').classList.remove('show'); // clear an earlier error, e.g. a missing API key
     $('#page-info').textContent = `Page ${pagination.page} of ${Math.max(pagination.totalPages, 1)} · ${pagination.total} leads`;
     $('#prev-page').disabled = pagination.page <= 1;
     $('#next-page').disabled = pagination.page >= pagination.totalPages;

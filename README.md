@@ -38,12 +38,12 @@ You need:
 
 ```bash
 cd backend
-cp .env.example .env      # then fill in OPENAI_API_KEY (optional) and the business name
+cp .env.example .env      # then set API_KEY (openssl rand -hex 32), and optionally OPENAI_API_KEY and the business name
 npm install
 npm run dev               # restarts on file changes; `npm start` without restarts
 ```
 
-Open **http://localhost:5000/** for the test console, or check `curl http://localhost:5000/api/health`.
+Open **http://localhost:5000/** for the test console (paste `API_KEY` into the key field at the top), or check `curl http://localhost:5000/api/health`.
 
 `backend/.env` is gitignored. Never commit it.
 
@@ -60,6 +60,9 @@ backend/src/
 │   └── database.js             Connects to, disconnects from and pings MongoDB
 ├── middleware/
 │   ├── logger.middleware.js    One log line per request: METHOD URL STATUS TIME
+│   ├── cors.middleware.js      Lets the websites in CORS_ORIGINS call the API from the browser
+│   ├── auth.middleware.js      requireApiKey: X-API-Key check for admin endpoints
+│   ├── rateLimit.middleware.js Per-IP limit on public lead submissions
 │   ├── validation.middleware.js  validate({ body, query, params }) with Zod schemas
 │   └── error.middleware.js     AppError, 404 handler, central error handler
 ├── models/
@@ -98,10 +101,12 @@ Every error response has the same shape:
 | Zod or Mongoose validation failure | 400 | `VALIDATION_ERROR` |
 | Malformed JSON body | 400 | `INVALID_JSON` |
 | Invalid ObjectId | 400 | `INVALID_ID` |
+| Missing or wrong API key | 401 | `UNAUTHORIZED` |
 | Unknown route or record | 404 | `NOT_FOUND` |
 | Duplicate lead | 409 | `DUPLICATE_LEAD` |
 | Unique index violation | 409 | `CONFLICT` |
 | Body over 100 KB | 413 | `PAYLOAD_TOO_LARGE` |
+| Too many lead submissions from one IP | 429 | `RATE_LIMITED` (with a `Retry-After` header) |
 | Anything else | 500 | `INTERNAL_ERROR` (message hidden when `NODE_ENV=production`) |
 
 For expected errors, throw `new AppError(status, code, message)`.
@@ -128,10 +133,12 @@ The API rejects unknown fields, so a typo such as `emial` comes back as an error
 
 Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `data`.
 
+**Public** endpoints are marked 🌐. Everything else is **admin** and needs the header `X-API-Key: <API_KEY>`.
+
 | Method | Path | Body / query | Success |
 |---|---|---|---|
-| `GET` | `/health` | | `200` (`503` when the DB is down) |
-| `POST` | `/leads` | lead fields | `201 { data: lead }` |
+| `GET` | `/health` 🌐 | | `200` (`503` when the DB is down) |
+| `POST` | `/leads` 🌐 | lead fields | `201 { data: lead }`. Rate limited per IP |
 | `GET` | `/leads` | `page`, `limit` (≤100, default 20), `status`, `priority`, `source`, `aiLabel` (`HOT` `WARM` `COLD`), `search`, `sort` (`newest` default, or `score`) | `200 { data: [...], pagination }` |
 | `GET` | `/leads/:id` | | `200 { data: lead }` |
 | `PATCH` | `/leads/:id` | any of: `name` `email` `phone` `source` `businessType` `requirements` `budget` `priority` `assignedTo` `lastContactedAt` | `200 { data: lead }` |
@@ -141,30 +148,63 @@ Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `
 | `POST` | `/automation-events/:eventId/retry` | | `200` (FAILED jobs only, else `409 NOT_RETRYABLE`) |
 
 ```bash
-# Create
+KEY=<API_KEY from backend/.env>
+
+# Create (public)
 curl -X POST http://localhost:5000/api/leads -H 'Content-Type: application/json' -d '{
   "name": "Sara Khan", "email": "sara@example.com", "phone": "+971501234567",
   "source": "WEBSITE", "businessType": "Villa",
   "requirements": "3-bed villa, moving next month", "budget": 2500000 }'
 
-# List, filter, search
-curl 'http://localhost:5000/api/leads?status=NEW&source=WEBSITE'
-curl 'http://localhost:5000/api/leads?search=sara'
-curl 'http://localhost:5000/api/leads?aiLabel=HOT&sort=score'     # hottest leads first
+# List, filter, search (admin)
+curl -H "X-API-Key: $KEY" 'http://localhost:5000/api/leads?status=NEW&source=WEBSITE'
+curl -H "X-API-Key: $KEY" 'http://localhost:5000/api/leads?search=sara'
+curl -H "X-API-Key: $KEY" 'http://localhost:5000/api/leads?aiLabel=HOT&sort=score'     # hottest leads first
 
 # Update, mark as contacted (stops follow-ups), change status
-curl -X PATCH http://localhost:5000/api/leads/<id> -H 'Content-Type: application/json' \
+curl -X PATCH http://localhost:5000/api/leads/<id> -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
   -d '{"assignedTo": "omar", "lastContactedAt": "2026-12-01T10:30:00Z"}'
-curl -X PATCH http://localhost:5000/api/leads/<id>/status -H 'Content-Type: application/json' \
+curl -X PATCH http://localhost:5000/api/leads/<id>/status -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
   -d '{"status": "CONTACTED"}'
 
 # Score again with AI, e.g. after editing the requirements
-curl -X POST http://localhost:5000/api/leads/<id>/score
+curl -X POST -H "X-API-Key: $KEY" http://localhost:5000/api/leads/<id>/score
 
 # Background jobs
-curl 'http://localhost:5000/api/automation-events?status=FAILED'
-curl -X POST http://localhost:5000/api/automation-events/<eventId>/retry
+curl -H "X-API-Key: $KEY" 'http://localhost:5000/api/automation-events?status=FAILED'
+curl -X POST -H "X-API-Key: $KEY" http://localhost:5000/api/automation-events/<eventId>/retry
 ```
+
+## Connecting a website form
+
+Your website sends leads straight to the public endpoint. Add the site's address to `CORS_ORIGINS` in `backend/.env` (e.g. `CORS_ORIGINS=https://yoursite.com,https://www.yoursite.com`) and restart the backend. Then, in the site's JavaScript:
+
+```js
+const response = await fetch('https://<your-api>/api/leads', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ name, email, phone, source: 'WEBSITE', requirements, budget }),
+});
+if (response.status === 201) { /* thank you */ }
+else if (response.status === 409) { /* already received: also show "thank you" */ }
+else if (response.status === 429) { /* too many tries: ask to wait */ }
+else { /* 400: show (await response.json()).error.details */ }
+```
+
+**Never put `API_KEY` in website code.** Anyone can read it there. The website only ever creates leads, which doesn't need the key.
+
+## Security
+
+| What | How |
+|---|---|
+| **Admin endpoints** (read/edit leads, re-score, jobs) | Need `X-API-Key` equal to `API_KEY`. Compared in constant time. The backend refuses to start without a key of at least 16 characters |
+| **Creating leads** (public, for website forms) | Rate limited per IP: `LEAD_RATE_LIMIT_MAX` per `LEAD_RATE_LIMIT_WINDOW_MINUTES` (default 10 per 15 min), then `429` |
+| **Browsers on other sites** | Blocked unless the site is in `CORS_ORIGINS`. (CORS only affects browsers; servers, curl and Postman aren't limited by it, which is why the API key still matters) |
+
+Known limits:
+- Rate-limit counts live in memory: they reset on restart and aren't shared between several API instances. Behind a proxy (nginx, a load balancer, most hosting platforms), set `TRUST_PROXY=true`, otherwise every visitor looks like the proxy's IP and they share one limit.
+- One shared API key for everyone. Per-user logins come with the dashboard.
+- A `409 DUPLICATE_LEAD` answer tells the caller that this email or phone was already submitted recently.
 
 ## Background jobs
 
@@ -227,6 +267,10 @@ To send real email, fill in the `SMTP_*` values. For Gmail: `SMTP_HOST=smtp.gmai
 | Variable | Default | |
 |---|---|---|
 | `MONGODB_URI` | (required) | `mongodb://localhost:27017/leadflow` |
+| `API_KEY` | (required, ≥ 16 characters) | Admin key, sent as `X-API-Key`. Generate with `openssl rand -hex 32` |
+| `CORS_ORIGINS` | (empty) | Websites allowed to call the API from the browser, comma-separated |
+| `LEAD_RATE_LIMIT_MAX` / `LEAD_RATE_LIMIT_WINDOW_MINUTES` | `10` / `15` | Public lead submissions per IP per window |
+| `TRUST_PROXY` | `false` | Set `true` behind a proxy or load balancer |
 | `PORT` | `5000` | |
 | `DUPLICATE_WINDOW_HOURS` | `24` | `0` = no duplicate check |
 | `OUTBOX_POLL_INTERVAL_MS` | `5000` | How often due jobs are picked up |
@@ -255,7 +299,7 @@ Known limits:
 
 ### Test console (browser)
 
-With the backend running, open **http://localhost:5000/**. It's a single HTML page (`backend/public/index.html`, plain JavaScript, no build step) for trying the API by hand:
+With the backend running, open **http://localhost:5000/** and paste `API_KEY` into the key field at the top (it's remembered in that browser). It's a single HTML page (`backend/public/index.html`, plain JavaScript, no build step) for trying the API by hand:
 - create leads ("Fill sample" generates a unique email and phone)
 - list, search, filter (including by AI label) and sort by AI score
 - open a lead to change its status, assignee, priority, budget and requirements
@@ -266,10 +310,11 @@ It's served only when `NODE_ENV` isn't `production`.
 
 ### Postman
 
-Import `postman/LeadFlow.postman_collection.json` and `postman/LeadFlow-Local.postman_environment.json`, select **LeadFlow Local**, and run top to bottom. From the terminal:
+Import `postman/LeadFlow.postman_collection.json` and `postman/LeadFlow-Local.postman_environment.json`, select **LeadFlow Local**, set its `apiKey` value to your `API_KEY` (don't commit it), and run top to bottom. From the terminal:
 
 ```bash
-postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadFlow-Local.postman_environment.json
+postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadFlow-Local.postman_environment.json \
+  --env-var "apiKey=$(grep ^API_KEY= backend/.env | cut -d= -f2-)"
 ```
 
 ## Startup and shutdown
@@ -280,6 +325,10 @@ postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadF
 
 ## Troubleshooting
 
+- **`401 UNAUTHORIZED`:** missing or wrong `X-API-Key`. In the test console, paste `API_KEY` into the key field.
+- **`429 RATE_LIMITED` while testing:** raise `LEAD_RATE_LIMIT_MAX` in `backend/.env`, or restart the backend (counts reset).
+- **Website form fails with a CORS error in the browser console:** add the site's exact origin (scheme + host + port, no path, e.g. `https://www.yoursite.com`) to `CORS_ORIGINS` and restart.
+- **Backend won't start: `Missing required environment variable: API_KEY`:** add `API_KEY` to `backend/.env`.
 - **`connect ECONNREFUSED 127.0.0.1:27017`:** MongoDB isn't running. `sudo systemctl start mongod`.
 - **`[server] cannot listen on port 5000: EADDRINUSE`:** another backend is still running. Find it with `ss -ltnp | grep 5000`.
 - **AI jobs failing with `OpenAI responded 429: You have no credits remaining`:** add credits at platform.openai.com → Billing, then press Retry on the FAILED jobs (or wait for the next automatic retry).
