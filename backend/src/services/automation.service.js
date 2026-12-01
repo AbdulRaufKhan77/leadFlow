@@ -8,7 +8,6 @@ import { sendMail } from './mail.service.js';
 
 const BATCH_SIZE = 10; // max events handled per poll
 const LOCK_MS = 60_000; // how long a claimed event is reserved for one worker
-const REQUEST_TIMEOUT_MS = 10_000;
 const BASE_RETRY_DELAY_MS = 15_000; // 15s, 30s, 1m, 2m, 4m, ... capped at 1h
 const MAX_RETRY_DELAY_MS = 60 * 60 * 1000;
 
@@ -16,28 +15,12 @@ const MAX_RETRY_DELAY_MS = 60 * 60 * 1000;
 // Creating events
 // ---------------------------------------------------------------------------
 
-// Called once per new lead (lead.service.js). Always queues the n8n notification.
+// Called once per new lead (lead.service.js). Always queues the "new lead" email to sales.
 // With AI on, it also queues an AI score now and the follow-ups for later
 // (nextAttemptAt = createdAt + FOLLOW_UP_DELAYS_MINUTES).
 export async function createLeadEvents(lead) {
   const leadId = String(lead._id);
-  const events = [
-    {
-      eventId: randomUUID(),
-      eventType: 'lead.created',
-      data: {
-        leadId,
-        name: lead.name,
-        email: lead.email,
-        phone: lead.phone,
-        source: lead.source,
-        businessType: lead.businessType,
-        requirements: lead.requirements,
-        budget: lead.budget,
-        priority: lead.priority,
-      },
-    },
-  ];
+  const events = [{ eventId: randomUUID(), eventType: 'lead.notify_sales', data: { leadId, name: lead.name } }];
 
   if (isAiEnabled()) {
     events.push({ eventId: randomUUID(), eventType: 'lead.score', data: { leadId } });
@@ -69,42 +52,41 @@ export async function queueLeadScore(leadId) {
 // ---------------------------------------------------------------------------
 
 const HANDLERS = {
-  'lead.created': { isEnabled: () => Boolean(env.n8nWebhookUrl), run: sendToN8n },
+  'lead.notify_sales': { isEnabled: () => true, run: notifySales },
   'lead.score': { isEnabled: isAiEnabled, run: handleLeadScore },
   'lead.follow_up': { isEnabled: isAiEnabled, run: handleFollowUp },
 };
 
-// Event types this process can handle. Others stay PENDING until configured.
+// Event types this process can handle. Others (AI jobs without a key) stay PENDING.
 function enabledEventTypes() {
   return Object.keys(HANDLERS).filter((type) => HANDLERS[type].isEnabled());
 }
 
-// The JSON body n8n receives.
-function toWebhookBody(event) {
-  return {
-    eventId: event.eventId,
-    eventType: event.eventType,
-    timestamp: event.createdAt.toISOString(),
-    data: event.data,
-  };
-}
+// Plain text on purpose: lead data can't inject HTML.
+async function notifySales(event) {
+  const lead = await Lead.findById(event.data.leadId).lean();
+  if (!lead) return 'skipped: lead not found';
 
-async function sendToN8n(event) {
-  const response = await fetch(env.n8nWebhookUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-LeadFlow-Secret': env.n8nWebhookSecret,
-    },
-    body: JSON.stringify(toWebhookBody(event)),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
+  const text = [
+    'A new lead just arrived in LeadFlow.',
+    '',
+    `Name:          ${lead.name}`,
+    `Email:         ${lead.email ?? '-'}`,
+    `Phone:         ${lead.phone ?? '-'}`,
+    `Source:        ${lead.source}`,
+    `Business type: ${lead.businessType ?? '-'}`,
+    `Budget:        ${lead.budget != null ? lead.budget.toLocaleString('en-US') : '-'}`,
+    `Priority:      ${lead.priority}`,
+    '',
+    'Requirements:',
+    lead.requirements ?? '-',
+    '',
+    `Lead ID: ${lead._id}`,
+    `Created: ${lead.createdAt.toISOString()}`,
+  ].join('\n');
 
-  if (!response.ok) {
-    const text = (await response.text()).slice(0, 300);
-    throw new Error(`n8n responded ${response.status}: ${text}`);
-  }
-  return `sent to n8n (${response.status})`;
+  await sendMail({ to: env.salesEmail, subject: `New lead: ${lead.name} (${lead.source})`, text });
+  return `emailed ${env.salesEmail}`;
 }
 
 async function handleLeadScore(event) {
@@ -164,14 +146,9 @@ let stopped = true;
 let currentRun = null;
 
 export function startDispatcher() {
-  if (!env.n8nWebhookUrl) console.warn('[outbox] N8N_WEBHOOK_URL not set: lead.created events stay PENDING');
   if (!isAiEnabled()) console.warn('[outbox] OPENAI_API_KEY not set: AI scoring and follow-ups are off');
 
   const types = enabledEventTypes();
-  if (types.length === 0) {
-    console.warn('[outbox] nothing to handle: dispatcher disabled');
-    return;
-  }
   stopped = false;
   console.log(`[outbox] dispatcher started (every ${env.outboxPollIntervalMs}ms) for: ${types.join(', ')}`);
   scheduleNextRun(0);

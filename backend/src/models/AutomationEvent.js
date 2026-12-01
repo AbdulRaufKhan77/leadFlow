@@ -1,9 +1,9 @@
 import mongoose from 'mongoose';
 
 // Outbox / job queue: one document per piece of background work.
-//   lead.created   -> POST to the n8n webhook
-//   lead.score     -> AI scores the lead
-//   lead.follow_up -> AI writes a follow-up email and the backend sends it (not before nextAttemptAt)
+//   lead.notify_sales -> "new lead" email to SALES_EMAIL
+//   lead.score        -> AI scores the lead
+//   lead.follow_up    -> AI writes a follow-up email and the backend sends it (not before nextAttemptAt)
 // The handlers live in services/automation.service.js.
 //
 // Lifecycle:
@@ -17,7 +17,7 @@ export const EVENT_STATUSES = ['PENDING', 'PROCESSING', 'DELIVERED', 'FAILED'];
 
 const automationEventSchema = new mongoose.Schema(
   {
-    // Sent to n8n so it can ignore an event it has already processed.
+    // Unique id per job, used in logs and in the retry URL.
     eventId: { type: String, required: true, unique: true },
     eventType: { type: String, required: true },
     data: { type: Object, required: true },

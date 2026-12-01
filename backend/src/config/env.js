@@ -16,9 +16,7 @@ export const env = {
   // Leads with the same email or phone inside this window are rejected as duplicates. 0 = off.
   duplicateWindowHours: Number(process.env.DUPLICATE_WINDOW_HOURS ?? 24),
 
-  // Outbox dispatcher. If N8N_WEBHOOK_URL is empty, events are stored but not sent.
-  n8nWebhookUrl: process.env.N8N_WEBHOOK_URL || '',
-  n8nWebhookSecret: process.env.N8N_WEBHOOK_SECRET || '',
+  // Outbox dispatcher: runs background jobs (emails, AI) with retries.
   outboxPollIntervalMs: Number(process.env.OUTBOX_POLL_INTERVAL_MS) || 5000,
   outboxMaxAttempts: Number(process.env.OUTBOX_MAX_ATTEMPTS) || 8,
 
@@ -34,13 +32,15 @@ export const env = {
   // Empty = no follow-ups.
   followUpDelaysMinutes: parseNumberList(process.env.FOLLOW_UP_DELAYS_MINUTES ?? '1440,4320'),
 
-  // Outgoing mail (follow-ups). Defaults point at Mailpit from docker-compose.
-  smtpHost: process.env.SMTP_HOST || 'localhost',
-  smtpPort: Number(process.env.SMTP_PORT) || 1025,
+  // Outgoing mail. SMTP_HOST empty = emails are printed to the console instead of sent.
+  smtpHost: process.env.SMTP_HOST || '',
+  smtpPort: Number(process.env.SMTP_PORT) || 587,
   smtpSecure: process.env.SMTP_SECURE === 'true',
   smtpUser: process.env.SMTP_USER || '',
   smtpPass: process.env.SMTP_PASS || '',
   mailFrom: process.env.MAIL_FROM || 'LeadFlow <hello@leadflow.local>',
+  // Receives the "new lead" notification.
+  salesEmail: process.env.SALES_EMAIL || 'sales@leadflow.local',
 };
 
 function parseNumberList(text) {
@@ -53,10 +53,6 @@ function parseNumberList(text) {
     throw new Error(`FOLLOW_UP_DELAYS_MINUTES must be a comma-separated list of numbers > 0, got "${text}"`);
   }
   return values;
-}
-
-if (env.n8nWebhookUrl && !env.n8nWebhookSecret) {
-  throw new Error('N8N_WEBHOOK_SECRET is required when N8N_WEBHOOK_URL is set');
 }
 
 if (!Number.isFinite(env.duplicateWindowHours) || env.duplicateWindowHours < 0) {

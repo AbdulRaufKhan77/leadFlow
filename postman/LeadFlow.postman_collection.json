@@ -418,10 +418,10 @@
               "script": {
                 "exec": [
                   "const events = pm.response.json().data;",
-                  "const created = events.find((e) => e.eventType === \"lead.created\");",
-                  "pm.test(\"one lead.created event exists\", () => {",
+                  "const created = events.find((e) => e.eventType === \"lead.notify_sales\");",
+                  "pm.test(\"one lead.notify_sales event exists\", () => {",
                   "  pm.response.to.have.status(200);",
-                  "  pm.expect(events.filter((e) => e.eventType === \"lead.created\")).to.have.lengthOf(1);",
+                  "  pm.expect(events.filter((e) => e.eventType === \"lead.notify_sales\")).to.have.lengthOf(1);",
                   "});",
                   "if (created) pm.collectionVariables.set(\"eventId\", created.eventId);",
                   "// With AI on there are also lead.score and lead.follow_up jobs. They run in the background;",
