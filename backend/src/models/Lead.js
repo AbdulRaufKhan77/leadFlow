@@ -43,6 +43,13 @@ const leadSchema = new mongoose.Schema(
       scoredAt: { type: Date },
     },
 
+    // Set when the lead answered one of our emails (services/inbox.service.js). Stops follow-ups.
+    repliedAt: { type: Date },
+    // Set when the lead clicked the unsubscribe link. Stops follow-ups for good.
+    unsubscribedAt: { type: Date },
+    // Secret part of the unsubscribe link. Created with the first follow-up.
+    unsubscribeToken: { type: String },
+
     // Automatic follow-up emails already sent to this lead (lead.follow_up jobs).
     followUps: [
       {
@@ -52,6 +59,8 @@ const leadSchema = new mongoose.Schema(
         subject: { type: String, required: true },
         body: { type: String, required: true },
         sentAt: { type: Date, required: true },
+        // Message-ID header of the email, to recognise replies to it (In-Reply-To / References).
+        messageId: { type: String },
       },
     ],
   },
@@ -70,6 +79,10 @@ leadSchema.index({ createdAt: -1 });
 leadSchema.index({ status: 1, createdAt: -1 });
 leadSchema.index({ priority: 1, createdAt: -1 });
 leadSchema.index({ source: 1, createdAt: -1 });
+// Unsubscribe link lookup; reply matching by Message-ID.
+leadSchema.index({ unsubscribeToken: 1 }, { unique: true, sparse: true });
+leadSchema.index({ 'followUps.messageId': 1 });
+
 // "Hottest leads first".
 leadSchema.index({ 'aiScore.score': -1, createdAt: -1 });
 

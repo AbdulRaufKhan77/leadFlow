@@ -7,6 +7,7 @@ import { errorHandler, notFoundHandler } from './middleware/error.middleware.js'
 import healthRoutes from './routes/health.routes.js';
 import leadRoutes from './routes/lead.routes.js';
 import automationRoutes from './routes/automation.routes.js';
+import unsubscribeRoutes from './routes/unsubscribe.routes.js';
 
 // Builds the Express app without starting it (server.js does that).
 export function createApp() {
@@ -26,6 +27,7 @@ export function createApp() {
   app.use('/api/health', healthRoutes);
   app.use('/api/leads', leadRoutes);
   app.use('/api/automation-events', automationRoutes); // all admin (API key)
+  app.use('/api/unsubscribe', unsubscribeRoutes); // public, link in follow-up emails
 
   app.use(notFoundHandler);
   app.use(errorHandler);

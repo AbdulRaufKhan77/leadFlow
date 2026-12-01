@@ -221,6 +221,7 @@ job PENDING → run handler → success → DELIVERED (with a short result note,
 | `lead.notify_sales` | right away | Emails the lead's details to `SALES_EMAIL` |
 | `lead.score` | right away (AI on) | OpenAI scores the lead; saves `aiScore: { score 0-100, label, reason, model, scoredAt }` |
 | `lead.follow_up` #1, #2 | `createdAt` + each value in `FOLLOW_UP_DELAYS_MINUTES` (AI on) | OpenAI writes a short personal email, it's sent to the lead and saved in `followUps` |
+| `lead.reply_alert` | when a lead replies (reply detection on) | Emails `SALES_EMAIL`: "<name> replied!" |
 
 If the jobs can't be saved, the lead is removed again and the request fails with 500, so a lead never exists without its jobs. (Transactions would be cleaner, but they need a MongoDB replica set.)
 
@@ -238,12 +239,39 @@ Missing information lowers the score. It's AI judgment guided by these rules, no
 ### Follow-ups
 
 A follow-up is **skipped** (job done, `result: "skipped: …"`) when the lead:
+- unsubscribed,
+- replied to one of our emails (see [Reply detection](#reply-detection)),
 - has been contacted by a person (`lastContactedAt` set; the test console's "Set last contacted = now" does this),
 - is no longer `NEW`,
 - has no email (phone-only leads),
 - or already got that follow-up.
 
 This is checked before calling the AI and again right before sending, in case a salesperson got there in between. Follow-ups always go out in order: if #1 is still retrying, #2 waits.
+
+Every follow-up ends with an **unsubscribe link** and carries the standard `List-Unsubscribe` / `List-Unsubscribe-Post` headers, so Gmail and Outlook show their own "Unsubscribe" button. The link (`PUBLIC_BASE_URL/api/unsubscribe/<token>`) opens a small page with a button. Opening the link alone doesn't unsubscribe, because email security scanners open every link in an email. Pressing the button, or the mail app's one-click unsubscribe, sets `unsubscribedAt`, and that lead gets no more follow-ups.
+
+### Reply detection
+
+When a lead replies, follow-ups must stop. The backend reads the inbox that replies go to (over IMAP, which Gmail and Outlook both support) every `IMAP_POLL_INTERVAL_MS`:
+
+1. A new email that quotes one of our follow-ups (its `In-Reply-To` / `References` contains the follow-up's Message-ID) belongs to that lead.
+2. Otherwise, an email *from* the address of a lead we've followed up counts too (e.g. they wrote a new email instead of pressing Reply).
+3. Out-of-office auto-replies, mailing-list mail and bounces are ignored.
+
+On a match: `repliedAt` is set (remaining follow-ups are skipped) and sales gets a "<name> replied!" email. Each lead is only handled once, so restarts don't send duplicate alerts. The inbox is only read: nothing is moved, deleted or marked as read.
+
+Set it up (Gmail):
+
+```
+MAIL_FROM=Your Company <you@gmail.com>
+MAIL_REPLY_TO=you@gmail.com        # replies must land in the inbox below
+IMAP_HOST=imap.gmail.com
+IMAP_PORT=993                      # IMAP_USER / IMAP_PASS default to SMTP_USER / SMTP_PASS
+```
+
+Off while `IMAP_HOST` is empty. Then sales should press "Set last contacted = now" after talking to a lead, so follow-ups stop.
+
+Known limits: it checks `INBOX` only (not other folders/labels), and replies sent to a different address than `MAIL_REPLY_TO`/`MAIL_FROM` aren't seen.
 
 ### What OpenAI sees
 
@@ -282,13 +310,21 @@ To send real email, fill in the `SMTP_*` values. For Gmail: `SMTP_HOST=smtp.gmai
 | `FOLLOW_UP_DELAYS_MINUTES` | `1440,4320` | Minutes after creation (1 and 3 days). Empty = no follow-ups. Use `1,2` while testing |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | empty = console | |
 | `MAIL_FROM` | `LeadFlow <hello@leadflow.local>` | Sender |
-| `SALES_EMAIL` | `sales@leadflow.local` | Receives the "new lead" email |
+| `SALES_EMAIL` | `sales@leadflow.local` | Receives the "new lead" and "replied" emails |
+| `MAIL_REPLY_TO` | (empty = `MAIL_FROM`) | Where leads' replies go. Should be the inbox IMAP reads |
+| `PUBLIC_BASE_URL` | `http://localhost:5000` | This backend's public address, used in unsubscribe links |
+| `IMAP_HOST` | (empty = reply detection off) | e.g. `imap.gmail.com` |
+| `IMAP_PORT`, `IMAP_SECURE` | `993`, `true` | |
+| `IMAP_USER`, `IMAP_PASS` | `SMTP_USER`, `SMTP_PASS` | |
+| `IMAP_POLL_INTERVAL_MS` | `60000` | How often the inbox is checked |
 
 Variables already set in the shell win over `backend/.env`, which is handy for one-off tests:
 
 ```bash
 FOLLOW_UP_DELAYS_MINUTES=0.5,1 npm start
 ```
+
+**Testing tip:** a second backend for experiments must use its own database (e.g. `MONGODB_URI=mongodb://localhost:27017/leadflow_test PORT=5056 npm start`). Two backends on the same database share one job queue, so each would run the other's jobs.
 
 Known limits:
 - If the app crashes right after sending an email but before saving that it was sent, the retry sends it again.
@@ -303,7 +339,7 @@ With the backend running, open **http://localhost:5000/** and paste `API_KEY` in
 - create leads ("Fill sample" generates a unique email and phone)
 - list, search, filter (including by AI label) and sort by AI score
 - open a lead to change its status, assignee, priority, budget and requirements
-- see its AI score and reason, re-score it, and read the follow-up emails sent to it
+- see its AI score and reason, re-score it, read the follow-up emails sent to it, and whether it replied or unsubscribed
 - watch its jobs go from PENDING to DELIVERED (refreshes every 5s) and retry FAILED ones
 
 It's served only when `NODE_ENV` isn't `production`.
@@ -335,6 +371,9 @@ postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadF
 - **`OpenAI responded 401`:** `OPENAI_API_KEY` is wrong or revoked.
 - **No AI jobs for new leads:** `OPENAI_API_KEY` is empty. The startup log says `AI scoring and follow-ups are off`.
 - **Emails only appear in the console:** that's expected while `SMTP_HOST` is empty.
+- **`[inbox] check failed: ...`:** wrong `IMAP_*` settings. For Gmail, IMAP must be allowed and you need an App Password.
+- **A lead replied but follow-ups continued:** the reply went to a different address than `MAIL_REPLY_TO`, or reply detection is off (`IMAP_HOST` empty). The startup log says which.
+- **Unsubscribe link points at localhost:** set `PUBLIC_BASE_URL` to the backend's real address.
 - **Email jobs failing with `Invalid login`:** wrong `SMTP_USER` / `SMTP_PASS` (for Gmail, use an App Password).
 
 ## History

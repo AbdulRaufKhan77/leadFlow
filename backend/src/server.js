@@ -2,6 +2,7 @@ import { env } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { createApp } from './app.js';
 import { startDispatcher, stopDispatcher } from './services/automation.service.js';
+import { startInboxWatcher, stopInboxWatcher } from './services/inbox.service.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -18,6 +19,7 @@ async function start() {
     }
     console.log(`[server] listening on http://localhost:${env.port} (${env.nodeEnv})`);
     startDispatcher();
+    startInboxWatcher();
   });
 
   let shuttingDown = false;
@@ -35,7 +37,7 @@ async function start() {
     }, SHUTDOWN_TIMEOUT_MS).unref();
 
     server.close(async () => {
-      await stopDispatcher();
+      await Promise.all([stopDispatcher(), stopInboxWatcher()]);
       await disconnectDatabase();
       console.log('[server] stopped');
       process.exit(exitCode);

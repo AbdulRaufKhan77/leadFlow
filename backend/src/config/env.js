@@ -54,6 +54,20 @@ export const env = {
   smtpUser: process.env.SMTP_USER || '',
   smtpPass: process.env.SMTP_PASS || '',
   mailFrom: process.env.MAIL_FROM || 'LeadFlow <hello@leadflow.local>',
+  // Where leads' replies go. Should be the inbox that IMAP_* reads, so replies get detected.
+  // Empty = replies go to the MAIL_FROM address.
+  mailReplyTo: process.env.MAIL_REPLY_TO || '',
+  // Address of this backend as seen from the internet. Used in the unsubscribe link in emails.
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL || 'http://localhost:5000').replace(/\/$/, ''),
+
+  // Reply detection: reads this mailbox and stops follow-ups when a lead replies.
+  // IMAP_HOST empty = off. For Gmail: imap.gmail.com, port 993, same address and App Password as SMTP.
+  imapHost: process.env.IMAP_HOST || '',
+  imapPort: Number(process.env.IMAP_PORT) || 993,
+  imapSecure: process.env.IMAP_SECURE !== 'false',
+  imapUser: process.env.IMAP_USER || process.env.SMTP_USER || '',
+  imapPass: process.env.IMAP_PASS || process.env.SMTP_PASS || '',
+  imapPollIntervalMs: Number(process.env.IMAP_POLL_INTERVAL_MS) || 60_000,
   // Receives the "new lead" notification.
   salesEmail: process.env.SALES_EMAIL || 'sales@leadflow.local',
 };

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { AutomationEvent } from '../models/AutomationEvent.js';
 import { Lead } from '../models/Lead.js';
 import { AppError } from '../middleware/error.middleware.js';
@@ -46,6 +46,15 @@ export async function queueLeadScore(leadId) {
   return AutomationEvent.create({ eventId: randomUUID(), eventType: 'lead.score', data: { leadId: String(leadId) } });
 }
 
+// Called by services/inbox.service.js when a lead replied: tell sales right away.
+export async function queueReplyAlert(lead, reply) {
+  return AutomationEvent.create({
+    eventId: randomUUID(),
+    eventType: 'lead.reply_alert',
+    data: { leadId: String(lead._id), name: lead.name, subject: reply.subject ?? '' },
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Handlers: one per event type. Each returns a short result note on success
 // and throws on failure (the dispatcher then retries with backoff).
@@ -55,6 +64,7 @@ const HANDLERS = {
   'lead.notify_sales': { isEnabled: () => true, run: notifySales },
   'lead.score': { isEnabled: isAiEnabled, run: handleLeadScore },
   'lead.follow_up': { isEnabled: isAiEnabled, run: handleFollowUp },
+  'lead.reply_alert': { isEnabled: () => true, run: sendReplyAlert },
 };
 
 // Event types this process can handle. Others (AI jobs without a key) stay PENDING.
@@ -112,20 +122,65 @@ async function handleFollowUp(event) {
   const lateSkipReason = followUpSkipReason(latest, number);
   if (lateSkipReason) return `skipped: ${lateSkipReason}`;
 
-  await sendMail({ to: latest.email, subject: email.subject, text: email.body });
+  // Every follow-up carries an unsubscribe link, plus the standard headers that let Gmail and
+  // others show their own "Unsubscribe" button (one click, RFC 8058).
+  const unsubscribeUrl = `${env.publicBaseUrl}/api/unsubscribe/${await ensureUnsubscribeToken(latest)}`;
+  const text = `${email.body}\n\n--\nDon't want these emails? Unsubscribe: ${unsubscribeUrl}`;
+
+  const messageId = await sendMail({
+    to: latest.email,
+    subject: email.subject,
+    text,
+    headers: {
+      'List-Unsubscribe': `<${unsubscribeUrl}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  });
 
   // Known limit: if the app crashes between sending and this save, a retry sends the email again.
   await Lead.updateOne(
     { _id: lead._id, 'followUps.number': { $ne: number } },
-    { $push: { followUps: { number, to: latest.email, ...email, sentAt: new Date() } } },
+    { $push: { followUps: { number, to: latest.email, ...email, messageId, sentAt: new Date() } } },
   );
   return `follow-up #${number} sent to ${latest.email}`;
+}
+
+// Random and unguessable: whoever has the link can unsubscribe that lead, nothing more.
+async function ensureUnsubscribeToken(lead) {
+  if (lead.unsubscribeToken) return lead.unsubscribeToken;
+  const token = randomBytes(24).toString('base64url');
+  await Lead.updateOne({ _id: lead._id, unsubscribeToken: { $exists: false } }, { $set: { unsubscribeToken: token } });
+  // Read back in case another worker set one at the same moment.
+  return (await Lead.findById(lead._id).select('unsubscribeToken').lean()).unsubscribeToken;
+}
+
+async function sendReplyAlert(event) {
+  const lead = await Lead.findById(event.data.leadId).lean();
+  if (!lead) return 'skipped: lead not found';
+
+  const text = [
+    `${lead.name} replied to a follow-up email. Now is a great time to get back to them.`,
+    '',
+    `Their reply:   "${event.data.subject}" (in the inbox ${env.imapUser || 'that LeadFlow reads'})`,
+    `Email:         ${lead.email ?? '-'}`,
+    `Phone:         ${lead.phone ?? '-'}`,
+    `AI score:      ${lead.aiScore?.label ? `${lead.aiScore.score} (${lead.aiScore.label})` : '-'}`,
+    `Requirements:  ${lead.requirements ?? '-'}`,
+    '',
+    'Automatic follow-ups for this lead have stopped.',
+    `Lead ID: ${lead._id}`,
+  ].join('\n');
+
+  await sendMail({ to: env.salesEmail, subject: `${lead.name} replied!`, text });
+  return `emailed ${env.salesEmail}`;
 }
 
 // Follow-ups are only for leads nobody has dealt with yet.
 function followUpSkipReason(lead, number) {
   if (!lead) return 'lead not found';
   if (!lead.email) return 'lead has no email';
+  if (lead.unsubscribedAt) return 'lead unsubscribed';
+  if (lead.repliedAt) return 'lead replied';
   if (lead.lastContactedAt) return 'lead was already contacted';
   if (lead.status !== 'NEW') return `lead status is ${lead.status}`;
   if (lead.followUps?.some((f) => f.number === number)) return `follow-up #${number} already sent`;

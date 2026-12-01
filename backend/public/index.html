@@ -382,6 +382,8 @@ function renderLead(lead) {
     ['Budget', lead.budget != null ? esc(lead.budget.toLocaleString()) : ''],
     ['Requirements', esc(lead.requirements)],
     ['Last contacted', fmtDate(lead.lastContactedAt)],
+    ['Replied', lead.repliedAt ? `${fmtDate(lead.repliedAt)} <span class="pill ok">follow-ups stopped</span>` : ''],
+    ['Unsubscribed', lead.unsubscribedAt ? `${fmtDate(lead.unsubscribedAt)} <span class="pill bad">no more emails</span>` : ''],
     ['Created', fmtDate(lead.createdAt)],
     ['Updated', fmtDate(lead.updatedAt)],
   ];
@@ -409,7 +411,7 @@ function renderAi(lead) {
 <span class="small muted">to ${esc(f.to)} · ${fmtDate(f.sentAt)}</span>
 
 ${esc(f.body)}</div>`).join('')
-    : '<p class="small muted">None yet. Follow-ups go out automatically while the lead is NEW and nobody has contacted it.</p>';
+    : '<p class="small muted">None yet. Follow-ups go out automatically while the lead is NEW, hasn\'t replied or unsubscribed, and nobody has contacted it.</p>';
 }
 
 async function refreshAi() {
