@@ -9,10 +9,17 @@ function required(name) {
   return value;
 }
 
+// Demo mode (npm run demo): a separate database, fast follow-ups, and the /demo customer page.
+// Your real leads are never touched in demo mode.
+const demoMode = process.env.DEMO_MODE === 'true';
+
 export const env = {
+  demoMode,
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT) || 5000,
-  mongodbUri: required('MONGODB_URI'),
+  mongodbUri: demoMode
+    ? process.env.DEMO_MONGODB_URI || 'mongodb://localhost:27017/leadflow_demo'
+    : required('MONGODB_URI'),
 
   // Key for the admin endpoints (everything except creating a lead and the health check).
   // Sent as the X-API-Key header. Generate with: openssl rand -hex 32
@@ -45,7 +52,10 @@ export const env = {
 
   // Auto follow-ups: minutes after lead creation, e.g. "1440,4320" = after 1 day and after 3 days.
   // Empty = no follow-ups.
-  followUpDelaysMinutes: parseNumberList(process.env.FOLLOW_UP_DELAYS_MINUTES ?? '1440,4320'),
+  // Demo mode: after 1 and 3 minutes, so the audience sees it happen.
+  followUpDelaysMinutes: demoMode
+    ? parseNumberList(process.env.DEMO_FOLLOW_UP_DELAYS_MINUTES ?? '1,3')
+    : parseNumberList(process.env.FOLLOW_UP_DELAYS_MINUTES ?? '1440,4320'),
 
   // Outgoing mail. SMTP_HOST empty = emails are printed to the console instead of sent.
   smtpHost: process.env.SMTP_HOST || '',
@@ -67,7 +77,7 @@ export const env = {
   imapSecure: process.env.IMAP_SECURE !== 'false',
   imapUser: process.env.IMAP_USER || process.env.SMTP_USER || '',
   imapPass: process.env.IMAP_PASS || process.env.SMTP_PASS || '',
-  imapPollIntervalMs: Number(process.env.IMAP_POLL_INTERVAL_MS) || 60_000,
+  imapPollIntervalMs: demoMode ? 15_000 : Number(process.env.IMAP_POLL_INTERVAL_MS) || 60_000,
   // Receives the "new lead" notification.
   salesEmail: process.env.SALES_EMAIL || 'sales@leadflow.local',
 };

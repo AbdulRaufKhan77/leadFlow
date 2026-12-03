@@ -180,6 +180,7 @@ function followUpSkipReason(lead, number) {
   if (!lead) return 'lead not found';
   if (!lead.email) return 'lead has no email';
   if (lead.unsubscribedAt) return 'lead unsubscribed';
+  if (lead.followUpsStopped) return 'follow-ups stopped by a user';
   if (lead.repliedAt) return 'lead replied';
   if (lead.lastContactedAt) return 'lead was already contacted';
   if (lead.status !== 'NEW') return `lead status is ${lead.status}`;

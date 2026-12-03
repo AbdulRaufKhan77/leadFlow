@@ -2,12 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import * as automationService from '../services/automation.service.js';
 import { validate } from '../middleware/validation.middleware.js';
-import { requireApiKey } from '../middleware/auth.middleware.js';
+import { requireAuth } from '../middleware/auth.middleware.js';
 import { EVENT_STATUSES } from '../models/AutomationEvent.js';
 
 // Small debugging/ops API for the outbox. Handlers are inline because each is a single call.
 const router = Router();
-router.use(requireApiKey); // admin only
+router.use(requireAuth); // logged-in user or API key
 
 const listQuery = z.strictObject({
   page: z.coerce.number().int().min(1).default(1),

@@ -2,7 +2,7 @@
 
 Lead management and recovery. LeadFlow collects leads, rejects duplicates, emails the sales team about each new lead, scores every lead with AI (HOT / WARM / COLD), and sends AI-written follow-up emails to leads nobody has contacted yet.
 
-One Node.js app and one MongoDB database. No Docker or n8n needed.
+A Node.js backend, a React dashboard for the sales team, and one MongoDB database. No Docker or n8n needed.
 
 ```
 Lead sources → Express API → validation + duplicate check → MongoDB
@@ -23,9 +23,12 @@ Saving a lead never waits on email or AI. Those run in the background and retry 
 leadflow-automation/
 ├── backend/              Express API (Node.js, ES modules)
 │   ├── src/
-│   ├── public/index.html Browser test console
+│   ├── demo/index.html   Sample customer website for demos (/demo, demo mode only)
+│   ├── scripts/          create-user.js, demo-reset.js
+│   ├── public/index.html Old API test console (/console/, dev only)
 │   ├── package.json
 │   └── .env.example
+├── dashboard/            Sales dashboard (React + Vite), served by the backend at /
 ├── postman/              Postman collection + local environment
 └── README.md
 ```
@@ -37,15 +40,96 @@ You need:
 - **MongoDB** running locally on port 27017 (e.g. [install MongoDB Community](https://www.mongodb.com/docs/manual/administration/install-community/)), or a MongoDB Atlas connection string
 
 ```bash
+# 1. Backend
 cd backend
 cp .env.example .env      # then set API_KEY (openssl rand -hex 32), and optionally OPENAI_API_KEY and the business name
 npm install
+npm run create-user -- you@company.com "Your Name" owner     # asks for a password (min 10 characters)
+
+# 2. Dashboard (build once; the backend serves it)
+cd ../dashboard
+npm install
+npm run build
+
+# 3. Run
+cd ../backend
 npm run dev               # restarts on file changes; `npm start` without restarts
 ```
 
-Open **http://localhost:5000/** for the test console (paste `API_KEY` into the key field at the top), or check `curl http://localhost:5000/api/health`.
+Open **http://localhost:5000/** and log in. `curl http://localhost:5000/api/health` checks the API.
+
+Working on the dashboard itself? Keep the backend running and use `cd dashboard && npm run dev`: it opens http://localhost:5173 with instant reload and forwards `/api` to the backend.
 
 `backend/.env` is gitignored. Never commit it.
+
+## Giving a demo
+
+A demo shows both sides: the **customer** filling in a business's website form, and the **sales team** handling the lead in the dashboard. Demo mode runs on a **separate database** (`leadflow_demo`), so your real leads are never touched.
+
+```bash
+cd backend
+DEMO_PASSWORD='choose-a-password' npm run demo:reset   # sample leads + a demo login (demo@leadflow.local)
+npm run demo                                           # backend in demo mode on :5000
+```
+
+| Screen | URL |
+|---|---|
+| Customer (open on your phone) | `http://<laptop-ip>:5000/demo` (same Wi-Fi; `hostname -I` shows the IP). Add `?source=instagram`, `?source=facebook`, ... to show other channels |
+| Sales team (laptop) | `http://localhost:5000/`, log in as `demo@leadflow.local` |
+
+What demo mode changes:
+- Uses the `leadflow_demo` database (`DEMO_MONGODB_URI` to change it).
+- Follow-ups go out after **1 and 3 minutes** instead of days (`DEMO_FOLLOW_UP_DELAYS_MINUTES`).
+- The inbox is checked every 15 seconds (if reply detection is set up).
+- Serves the customer page at `/demo`, and shows a **Demo** badge plus a **Simulate customer reply** button on each lead (same effect as a real reply, for when no inbox is connected).
+
+A 3-minute story:
+1. **Customer (phone):** open `/demo`, fill in "Buy a penthouse, this month, budget 6,000,000", send.
+2. **Sales (laptop):** within 10 seconds it's on the Today screen, scored HOT with a reason. Sales got a "New lead" email.
+3. **Nobody calls:** after a minute the customer gets a personal follow-up email (or show it on the lead page).
+4. **The customer replies** (or press *Simulate customer reply*): the lead jumps to "Replied: get back to them now", and sales gets "<name> replied!".
+5. **Sales taps WhatsApp:** the chat opens, the lead is marked contacted, follow-ups stop.
+6. **Stats:** response time, leads brought back by follow-ups, where leads come from.
+
+For the best demo: add OpenAI credits (otherwise new leads aren't scored and no follow-up is written), and set the `SMTP_*` values to a real mailbox so the follow-up actually arrives on your phone. Run `npm run demo:reset` before each demo for a clean start. It only works on a database whose name contains "demo".
+
+## Dashboard
+
+React 19 + Vite + React Router, plain JavaScript and plain CSS (no UI library). Built for phones first: navigation sits at the bottom on small screens.
+
+| Page | What it's for |
+|---|---|
+| **Today** (`/`) | Who to talk to now: leads who **replied** to a follow-up, then **HOT** leads nobody has contacted, then everyone still waiting (oldest first). Plus 3 numbers for the last 7 days. Refreshes every 30s |
+| **Leads** (`/leads`) | All leads: search, filter by status and AI label, sort by newest or AI score. Filters are in the URL |
+| **Lead** (`/leads/:id`) | **Call / WhatsApp / Email** buttons open the app *and* record the contact (which stops follow-ups and moves a NEW lead to CONTACTED). Status, AI score and reason, follow-ups sent and the next one due, an on/off switch for follow-ups, notes, and the full history with who did what |
+| **Stats** (`/stats`) | New leads, typical response time, leads brought back by follow-ups, conversions, leads per day, AI labels, sources, statuses. 7 / 30 / 90 days |
+
+```
+dashboard/src/
+├── main.jsx            Entry: router + login state
+├── App.jsx             Routes; shows the login page when logged out
+├── api.js              fetch wrapper for /api (the login cookie is sent automatically)
+├── auth.jsx            Who is logged in; login / logout
+├── format.js           Dates, money, labels
+├── styles.css          All styles (light + dark)
+├── components/         Layout (top/bottom nav), LeadCard, Badges
+└── pages/              LoginPage, HomePage, LeadsPage, LeadPage, StatsPage
+```
+
+### Users and login
+
+Users log in with email and password. There's no sign-up page yet; create users from the terminal:
+
+```bash
+cd backend
+npm run create-user -- sara@company.com "Sara Khan" member      # owner | member
+```
+
+- Passwords are hashed with scrypt (built into Node). Minimum 10 characters.
+- Logging in sets an `httpOnly`, `SameSite=Lax` session cookie (30 days; `Secure` when `NODE_ENV=production`). The session is stored in MongoDB (`sessions`, token hashed) and logging out deletes it.
+- Change requests sent with the cookie must come from our own origin (CSRF check), otherwise `403`.
+- Login is rate limited to 10 attempts per 15 minutes per IP. A wrong email and a wrong password get the same answer.
+- Scripts and Postman can keep using `X-API-Key` instead of logging in.
 
 ## Backend
 
@@ -61,25 +145,33 @@ backend/src/
 ├── middleware/
 │   ├── logger.middleware.js    One log line per request: METHOD URL STATUS TIME
 │   ├── cors.middleware.js      Lets the websites in CORS_ORIGINS call the API from the browser
-│   ├── auth.middleware.js      requireApiKey: X-API-Key check for admin endpoints
-│   ├── rateLimit.middleware.js Per-IP limit on public lead submissions
+│   ├── auth.middleware.js      requireAuth: session cookie or X-API-Key; CSRF origin check
+│   ├── rateLimit.middleware.js Per-IP limits: lead submissions and logins
 │   ├── validation.middleware.js  validate({ body, query, params }) with Zod schemas
 │   └── error.middleware.js     AppError, 404 handler, central error handler
 ├── models/
 │   ├── Lead.js                 Lead schema, allowed values, indexes, aiScore, followUps
-│   └── AutomationEvent.js      Outbox / background job queue
+│   ├── AutomationEvent.js      Outbox / background job queue
+│   ├── User.js                 Dashboard users
+│   └── Session.js              Login sessions (expire by themselves)
 ├── validators/
 │   └── lead.validator.js       Zod schemas and email/phone normalization
 ├── services/
 │   ├── lead.service.js         Duplicate check, create, list, get and update
 │   ├── automation.service.js   Background jobs: creates them, runs them, retries. One handler per job type
 │   ├── ai.service.js           OpenAI calls and prompts (scoring, follow-up writing)
-│   └── mail.service.js         Sends email over SMTP, or prints it to the console
+│   ├── mail.service.js         Sends email over SMTP, or prints it to the console
+│   ├── inbox.service.js        Reply detection (IMAP)
+│   ├── auth.service.js         Passwords, login, sessions
+│   └── dashboard.service.js    "Needs attention" lists and stats
 ├── controllers/
 │   └── lead.controller.js      HTTP in/out only; calls the service
 ├── routes/
 │   ├── health.routes.js
 │   ├── automation.routes.js    List and retry background jobs
+│   ├── auth.routes.js          Login, logout, current user
+│   ├── dashboard.routes.js     Data for the dashboard
+│   ├── unsubscribe.routes.js   Public unsubscribe page
 │   └── lead.routes.js          URL → validate() → controller
 ├── app.js                      Builds the Express app (middleware + routes)
 └── server.js                   Starts the app, handles graceful shutdown
@@ -101,7 +193,9 @@ Every error response has the same shape:
 | Zod or Mongoose validation failure | 400 | `VALIDATION_ERROR` |
 | Malformed JSON body | 400 | `INVALID_JSON` |
 | Invalid ObjectId | 400 | `INVALID_ID` |
-| Missing or wrong API key | 401 | `UNAUTHORIZED` |
+| Not logged in, or wrong API key | 401 | `UNAUTHORIZED` |
+| Wrong email or password | 401 | `INVALID_LOGIN` |
+| Change request from another website | 403 | `FORBIDDEN` |
 | Unknown route or record | 404 | `NOT_FOUND` |
 | Duplicate lead | 409 | `DUPLICATE_LEAD` |
 | Unique index violation | 409 | `CONFLICT` |
@@ -122,7 +216,9 @@ For expected errors, throw `new AppError(status, code, message)`.
 | `priority` | `LOW` `MEDIUM` (default) `HIGH` |
 | `budget` | Number of 0 or more |
 | `businessType`, `requirements`, `assignedTo` | Optional |
-| `lastContactedAt` | Optional. The last time a *person* contacted the lead; setting it stops automatic follow-ups |
+| `lastContactedAt` | Optional. The last time a *person* contacted the lead; setting it stops automatic follow-ups. `firstContactedAt` is set once, for the response-time stat |
+| `followUpsStopped` | Optional boolean. `true` = no more automatic follow-ups for this lead |
+| `activity` | Read-only log of contacts, status changes, notes and follow-up switches, each with who and when |
 | `aiScore`, `followUps` | Read-only, filled in by the AI jobs |
 
 The API rejects unknown fields, so a typo such as `emial` comes back as an error instead of being silently dropped.
@@ -133,7 +229,7 @@ The API rejects unknown fields, so a typo such as `emial` comes back as an error
 
 Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `data`.
 
-**Public** endpoints are marked 🌐. Everything else is **admin** and needs the header `X-API-Key: <API_KEY>`.
+**Public** endpoints are marked 🌐. Everything else needs a logged-in dashboard session (cookie) or the header `X-API-Key: <API_KEY>`.
 
 | Method | Path | Body / query | Success |
 |---|---|---|---|
@@ -144,6 +240,13 @@ Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `
 | `PATCH` | `/leads/:id` | any of: `name` `email` `phone` `source` `businessType` `requirements` `budget` `priority` `assignedTo` `lastContactedAt` | `200 { data: lead }` |
 | `PATCH` | `/leads/:id/status` | `{ "status": "CONTACTED" }` | `200 { data: lead }` |
 | `POST` | `/leads/:id/score` | | `202` queues a new AI score (`409 AI_DISABLED` without an OpenAI key) |
+| `POST` | `/leads/:id/contact` | `{ "channel": "CALL" }` (`CALL` `WHATSAPP` `EMAIL` `MEETING` `OTHER`), optional `note` | `200` records the contact; NEW → CONTACTED |
+| `POST` | `/leads/:id/notes` | `{ "text": "..." }` | `201 { data: lead }` |
+| `GET` | `/dashboard/attention` | | `200 { data: { replied, hot, waiting } }` |
+| `GET` | `/dashboard/stats` | `days` (1-365, default 7) | `200 { data: { totalLeads, bySource, byLabel, byStatus, medianResponseMinutes, recoveredByFollowUps, converted, perDay, ... } }` |
+| `POST` | `/auth/login` 🌐 | `{ "email", "password" }` | `200 { data: user }` + session cookie (`401 INVALID_LOGIN`) |
+| `POST` | `/auth/logout` 🌐 | | `204` |
+| `GET` | `/auth/me` | | `200 { data: user }` |
 | `GET` | `/automation-events` | `page`, `limit`, `status`, `leadId` | `200 { data: [...], pagination }` |
 | `POST` | `/automation-events/:eventId/retry` | | `200` (FAILED jobs only, else `409 NOT_RETRYABLE`) |
 
@@ -197,13 +300,15 @@ else { /* 400: show (await response.json()).error.details */ }
 
 | What | How |
 |---|---|
-| **Admin endpoints** (read/edit leads, re-score, jobs) | Need `X-API-Key` equal to `API_KEY`. Compared in constant time. The backend refuses to start without a key of at least 16 characters |
+| **Dashboard** | Email + password login, `httpOnly` session cookie, CSRF origin check, login rate limit (see [Users and login](#users-and-login)) |
+| **Admin endpoints** (read/edit leads, re-score, jobs) | Need a logged-in session or `X-API-Key` equal to `API_KEY` (compared in constant time). The backend refuses to start without a key of at least 16 characters |
 | **Creating leads** (public, for website forms) | Rate limited per IP: `LEAD_RATE_LIMIT_MAX` per `LEAD_RATE_LIMIT_WINDOW_MINUTES` (default 10 per 15 min), then `429` |
 | **Browsers on other sites** | Blocked unless the site is in `CORS_ORIGINS`. (CORS only affects browsers; servers, curl and Postman aren't limited by it, which is why the API key still matters) |
 
 Known limits:
 - Rate-limit counts live in memory: they reset on restart and aren't shared between several API instances. Behind a proxy (nginx, a load balancer, most hosting platforms), set `TRUST_PROXY=true`, otherwise every visitor looks like the proxy's IP and they share one limit.
-- One shared API key for everyone. Per-user logins come with the dashboard.
+- One company per installation: every user sees every lead. Separate company accounts are the next step.
+- `owner` and `member` roles are stored but not enforced yet.
 - A `409 DUPLICATE_LEAD` answer tells the caller that this email or phone was already submitted recently.
 
 ## Background jobs
@@ -295,6 +400,9 @@ To send real email, fill in the `SMTP_*` values. For Gmail: `SMTP_HOST=smtp.gmai
 | Variable | Default | |
 |---|---|---|
 | `MONGODB_URI` | (required) | `mongodb://localhost:27017/leadflow` |
+| `DEMO_MODE` | `false` | Set by `npm run demo`. See [Giving a demo](#giving-a-demo) |
+| `DEMO_MONGODB_URI` | `mongodb://localhost:27017/leadflow_demo` | Database used in demo mode |
+| `DEMO_FOLLOW_UP_DELAYS_MINUTES` | `1,3` | Follow-up delays in demo mode |
 | `API_KEY` | (required, ≥ 16 characters) | Admin key, sent as `X-API-Key`. Generate with `openssl rand -hex 32` |
 | `CORS_ORIGINS` | (empty) | Websites allowed to call the API from the browser, comma-separated |
 | `LEAD_RATE_LIMIT_MAX` / `LEAD_RATE_LIMIT_WINDOW_MINUTES` | `10` / `15` | Public lead submissions per IP per window |
@@ -335,7 +443,7 @@ Known limits:
 
 ### Test console (browser)
 
-With the backend running, open **http://localhost:5000/** and paste `API_KEY` into the key field at the top (it's remembered in that browser). It's a single HTML page (`backend/public/index.html`, plain JavaScript, no build step) for trying the API by hand:
+The old API test console is at **http://localhost:5000/console/** (development only). Paste `API_KEY` into the key field at the top (it's remembered in that browser). It's a single HTML page (`backend/public/index.html`, plain JavaScript, no build step) for trying the API by hand:
 - create leads ("Fill sample" generates a unique email and phone)
 - list, search, filter (including by AI label) and sort by AI score
 - open a lead to change its status, assignee, priority, budget and requirements
@@ -361,7 +469,12 @@ postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadF
 
 ## Troubleshooting
 
-- **`401 UNAUTHORIZED`:** missing or wrong `X-API-Key`. In the test console, paste `API_KEY` into the key field.
+- **`401 UNAUTHORIZED`:** not logged in, or missing/wrong `X-API-Key`. In the test console, paste `API_KEY` into the key field.
+- **`http://localhost:5000/` shows `NOT_FOUND`:** the dashboard isn't built. Run `cd dashboard && npm install && npm run build`, then restart the backend.
+- **Phone can't open `http://<laptop-ip>:5000/demo`:** both must be on the same Wi-Fi, and the laptop firewall must allow port 5000 (`sudo ufw allow 5000/tcp` on Ubuntu). Some guest/office networks block device-to-device traffic; use a phone hotspot instead.
+- **Demo: new leads stay "Not scored":** no OpenAI credits. Sample leads from `demo:reset` already have scores.
+- **Can't log in / forgot password:** there's no reset page yet. Create a new user with `npm run create-user`, or remove the old one in MongoDB (`db.users.deleteOne({ email: ... })`) and create it again.
+- **`403 FORBIDDEN` from the dashboard in development:** use `npm run dev` in `dashboard/` (its proxy sets the right Origin), not a different port.
 - **`429 RATE_LIMITED` while testing:** raise `LEAD_RATE_LIMIT_MAX` in `backend/.env`, or restart the backend (counts reset).
 - **Website form fails with a CORS error in the browser console:** add the site's exact origin (scheme + host + port, no path, e.g. `https://www.yoursite.com`) to `CORS_ORIGINS` and restart.
 - **Backend won't start: `Missing required environment variable: API_KEY`:** add `API_KEY` to `backend/.env`.

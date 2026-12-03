@@ -1,37 +1,48 @@
 import { env } from '../config/env.js';
 import { AppError } from './error.middleware.js';
 
-// Limits how many leads one IP address can submit: at most LEAD_RATE_LIMIT_MAX requests
-// per LEAD_RATE_LIMIT_WINDOW_MINUTES. Stops bots and accidental loops from flooding the
-// database (and the AI/email jobs every lead triggers).
+// Per-IP request limits: at most `max` requests per `windowMinutes`, then 429.
 //
 // Counts are kept in memory: simple, but they reset on restart and aren't shared between
 // several API instances. Behind a proxy (nginx, a load balancer), set TRUST_PROXY=true so
 // req.ip is the visitor's address and not the proxy's.
+function createRateLimit({ max, windowMinutes, message }) {
+  const hits = new Map(); // ip -> { count, resetAt }
 
-const hits = new Map(); // ip -> { count, resetAt }
+  // Forget expired entries now and then, so the map doesn't grow forever.
+  setInterval(() => {
+    const now = Date.now();
+    for (const [ip, entry] of hits) if (entry.resetAt <= now) hits.delete(ip);
+  }, 60_000).unref();
 
-export function leadRateLimit(req, res, next) {
-  const now = Date.now();
-  const windowMs = env.leadRateLimitWindowMinutes * 60_000;
+  return function rateLimit(req, res, next) {
+    const now = Date.now();
+    let entry = hits.get(req.ip);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMinutes * 60_000 };
+      hits.set(req.ip, entry);
+    }
+    entry.count++;
 
-  let entry = hits.get(req.ip);
-  if (!entry || entry.resetAt <= now) {
-    entry = { count: 0, resetAt: now + windowMs };
-    hits.set(req.ip, entry);
-  }
-  entry.count++;
-
-  if (entry.count > env.leadRateLimitMax) {
-    const retryAfterSeconds = Math.ceil((entry.resetAt - now) / 1000);
-    res.setHeader('Retry-After', retryAfterSeconds);
-    throw new AppError(429, 'RATE_LIMITED', `Too many leads from this address. Try again in ${retryAfterSeconds}s`);
-  }
-  next();
+    if (entry.count > max) {
+      const retryAfterSeconds = Math.ceil((entry.resetAt - now) / 1000);
+      res.setHeader('Retry-After', retryAfterSeconds);
+      throw new AppError(429, 'RATE_LIMITED', `${message} Try again in ${retryAfterSeconds}s`);
+    }
+    next();
+  };
 }
 
-// Forget expired entries now and then, so the map doesn't grow forever.
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, entry] of hits) if (entry.resetAt <= now) hits.delete(ip);
-}, 60_000).unref();
+// Public lead submissions: stops bots and loops from flooding the DB (and the AI/email jobs).
+export const leadRateLimit = createRateLimit({
+  max: env.leadRateLimitMax,
+  windowMinutes: env.leadRateLimitWindowMinutes,
+  message: 'Too many leads from this address.',
+});
+
+// Login attempts: slows down password guessing.
+export const loginRateLimit = createRateLimit({
+  max: 10,
+  windowMinutes: 15,
+  message: 'Too many login attempts.',
+});

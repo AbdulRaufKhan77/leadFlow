@@ -91,17 +91,62 @@ export async function getLeadById(id) {
   return lead;
 }
 
-export async function updateLead(id, changes) {
-  const lead = await Lead.findByIdAndUpdate(id, changes, {
+// PATCH /api/leads/:id. `by` = name of the user making the change (for the activity log).
+export async function updateLead(id, changes, by) {
+  const update = { $set: { ...changes } };
+  const activity = [];
+
+  if (changes.followUpsStopped !== undefined) {
+    activity.push({ type: changes.followUpsStopped ? 'FOLLOW_UPS_STOPPED' : 'FOLLOW_UPS_RESUMED', by, at: new Date() });
+  }
+  if (changes.lastContactedAt) {
+    // firstContactedAt is only set once: see setFirstContactedAt below.
+    await setFirstContactedAt(id, changes.lastContactedAt);
+  }
+  if (activity.length) update.$push = { activity: { $each: activity } };
+
+  return saveLeadUpdate(id, update);
+}
+
+export async function updateLeadStatus(id, status, by) {
+  const lead = await getLeadById(id);
+  if (lead.status === status) return lead;
+  return saveLeadUpdate(id, {
+    $set: { status },
+    $push: { activity: { type: 'STATUS_CHANGED', text: `${lead.status} -> ${status}`, by, at: new Date() } },
+  });
+}
+
+// "I just called / messaged / emailed this lead." Stops automatic follow-ups (they skip
+// leads with lastContactedAt) and moves a NEW lead to CONTACTED.
+export async function contactLead(id, { channel, note }, by) {
+  const lead = await getLeadById(id);
+  const now = new Date();
+  const activity = [{ type: 'CONTACTED', channel, text: note, by, at: now }];
+  const set = { lastContactedAt: now };
+  if (lead.status === 'NEW') {
+    set.status = 'CONTACTED';
+    activity.push({ type: 'STATUS_CHANGED', text: 'NEW -> CONTACTED', by, at: now });
+  }
+  await setFirstContactedAt(id, now);
+  return saveLeadUpdate(id, { $set: set, $push: { activity: { $each: activity } } });
+}
+
+export async function addNote(id, text, by) {
+  return saveLeadUpdate(id, { $push: { activity: { type: 'NOTE', text, by, at: new Date() } } });
+}
+
+async function setFirstContactedAt(id, at) {
+  await Lead.updateOne({ _id: id, firstContactedAt: { $exists: false } }, { $set: { firstContactedAt: at } });
+}
+
+async function saveLeadUpdate(id, update) {
+  const lead = await Lead.findByIdAndUpdate(id, update, {
     returnDocument: 'after',
     runValidators: true,
   }).lean();
   if (!lead) throw new AppError(404, 'NOT_FOUND', 'Lead not found');
   return lead;
-}
-
-export async function updateLeadStatus(id, status) {
-  return updateLead(id, { status });
 }
 
 function escapeRegex(text) {

@@ -1,4 +1,5 @@
 import express from 'express';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { env } from './config/env.js';
 import { requestLogger } from './middleware/logger.middleware.js';
@@ -8,6 +9,12 @@ import healthRoutes from './routes/health.routes.js';
 import leadRoutes from './routes/lead.routes.js';
 import automationRoutes from './routes/automation.routes.js';
 import unsubscribeRoutes from './routes/unsubscribe.routes.js';
+import authRoutes from './routes/auth.routes.js';
+import dashboardRoutes from './routes/dashboard.routes.js';
+import { demoApiRoutes, demoPageRoutes } from './routes/demo.routes.js';
+
+// Built dashboard (cd dashboard && npm run build). Served at / when it exists.
+const DASHBOARD_DIR = fileURLToPath(new URL('../../dashboard/dist', import.meta.url));
 
 // Builds the Express app without starting it (server.js does that).
 export function createApp() {
@@ -19,15 +26,33 @@ export function createApp() {
   app.use(cors);
   app.use(express.json({ limit: '100kb' }));
 
-  // Test console at http://localhost:5000/ (backend/public/index.html). Development only.
+  // Old API test console at http://localhost:5000/console/ (backend/public/index.html). Development only.
   if (env.nodeEnv !== 'production') {
-    app.use(express.static(fileURLToPath(new URL('../public', import.meta.url))));
+    app.use('/console', express.static(fileURLToPath(new URL('../public', import.meta.url))));
   }
 
   app.use('/api/health', healthRoutes);
+  app.use('/api/auth', authRoutes);
+  app.use('/api/dashboard', dashboardRoutes); // logged-in user or API key
   app.use('/api/leads', leadRoutes);
   app.use('/api/automation-events', automationRoutes); // all admin (API key)
   app.use('/api/unsubscribe', unsubscribeRoutes); // public, link in follow-up emails
+
+  // Demo mode only: the customer page and the demo helpers.
+  if (env.demoMode) {
+    app.use('/demo', demoPageRoutes);
+    app.use('/api/demo', demoApiRoutes);
+  }
+
+  // Dashboard: static files, and index.html for its own page URLs (/leads/123, /stats, ...)
+  // so a refresh or a shared link works. API URLs never get here.
+  if (existsSync(DASHBOARD_DIR)) {
+    app.use(express.static(DASHBOARD_DIR));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/') || !req.accepts('html')) return next();
+      res.sendFile(`${DASHBOARD_DIR}/index.html`);
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

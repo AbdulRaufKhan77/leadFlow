@@ -10,7 +10,10 @@
   },
   "scripts": {
     "start": "node --env-file=.env src/server.js",
-    "dev": "node --env-file=.env --watch src/server.js"
+    "dev": "node --env-file=.env --watch src/server.js",
+    "create-user": "node --env-file=.env scripts/create-user.js",
+    "demo": "DEMO_MODE=true node --env-file=.env src/server.js",
+    "demo:reset": "DEMO_MODE=true node --env-file=.env scripts/demo-reset.js"
   },
   "dependencies": {
     "express": "^5.3.0",

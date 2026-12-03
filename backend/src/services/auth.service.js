@@ -1,0 +1,81 @@
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { User } from '../models/User.js';
+import { Session } from '../models/Session.js';
+import { AppError } from '../middleware/error.middleware.js';
+
+const scryptAsync = promisify(scrypt);
+
+export const SESSION_DAYS = 30;
+export const MIN_PASSWORD_LENGTH = 10;
+
+// ---------------------------------------------------------------------------
+// Passwords: scrypt (built into Node), random salt per user.
+// ---------------------------------------------------------------------------
+
+export async function hashPassword(password) {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(password, salt, 64);
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+
+async function verifyPassword(password, stored) {
+  const [scheme, saltHex, hashHex] = stored.split('$');
+  if (scheme !== 'scrypt') return false;
+  const expected = Buffer.from(hashHex, 'hex');
+  const actual = await scryptAsync(password, Buffer.from(saltHex, 'hex'), expected.length);
+  return timingSafeEqual(actual, expected);
+}
+
+// Used when the email doesn't exist, so a wrong email takes as long as a wrong password
+// (otherwise response timing would reveal which emails have accounts).
+const DUMMY_HASH = await hashPassword('dummy-password-for-timing');
+
+// ---------------------------------------------------------------------------
+// Login / sessions
+// ---------------------------------------------------------------------------
+
+// Returns { user, token }. The same error for "no such user" and "wrong password".
+export async function login(email, password) {
+  const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+passwordHash');
+  const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
+  if (!user || !ok) throw new AppError(401, 'INVALID_LOGIN', 'Invalid email or password');
+
+  const token = randomBytes(32).toString('base64url');
+  await Session.create({
+    tokenHash: hashToken(token),
+    userId: user._id,
+    expiresAt: new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000),
+  });
+  await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
+  return { user: publicUser(user), token };
+}
+
+export async function logout(token) {
+  if (token) await Session.deleteOne({ tokenHash: hashToken(token) });
+}
+
+// Returns the user for a session token, or null if missing/expired.
+export async function userForToken(token) {
+  if (!token) return null;
+  const session = await Session.findOne({ tokenHash: hashToken(token), expiresAt: { $gt: new Date() } }).lean();
+  if (!session) return null;
+  const user = await User.findById(session.userId).lean();
+  return user ? publicUser(user) : null;
+}
+
+export async function createUser({ email, name, password, role }) {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+  }
+  const user = await User.create({ email, name, role, passwordHash: await hashPassword(password) });
+  return publicUser(user);
+}
+
+function hashToken(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function publicUser(user) {
+  return { id: String(user._id), name: user.name, email: user.email, role: user.role };
+}

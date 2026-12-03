@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AI_LABELS, LEAD_PRIORITIES, LEAD_SOURCES, LEAD_STATUSES, PHONE_REGEX } from '../models/Lead.js';
+import { AI_LABELS, CONTACT_CHANNELS, LEAD_PRIORITIES, LEAD_SOURCES, LEAD_STATUSES, PHONE_REGEX } from '../models/Lead.js';
 
 // "+1 (234) 567-890" -> "+1234567890". Keeps a leading "+", drops spaces, dashes, dots, brackets.
 export function normalizePhone(value) {
@@ -63,6 +63,7 @@ export const updateLeadSchema = z
       .datetime({ offset: true })
       .transform((value) => new Date(value))
       .optional(),
+    followUpsStopped: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one field must be provided',
@@ -70,6 +71,17 @@ export const updateLeadSchema = z
 
 export const updateLeadStatusSchema = z.strictObject({
   status: z.enum(LEAD_STATUSES),
+});
+
+// POST /api/leads/:id/contact: "I just called / messaged / emailed this lead".
+export const contactLeadSchema = z.strictObject({
+  channel: z.enum(CONTACT_CHANNELS),
+  note: z.string().trim().min(1).max(2000).optional(),
+});
+
+// POST /api/leads/:id/notes
+export const addNoteSchema = z.strictObject({
+  text: z.string().trim().min(1, 'Note is empty').max(2000),
 });
 
 export const leadIdParamsSchema = z.object({

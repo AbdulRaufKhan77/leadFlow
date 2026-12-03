@@ -14,10 +14,23 @@ async function start() {
   const server = app.listen(env.port, async (err) => {
     if (err) {
       console.error(`[server] cannot listen on port ${env.port}: ${err.code || err.message}`);
+      if (err.code === 'EADDRINUSE') {
+        console.error(
+          `[server] Something else (probably another LeadFlow backend, e.g. "npm run dev") is already using port ${env.port}.\n` +
+            `         Stop it (Ctrl+C in its terminal), or use another port: PORT=${env.port + 1} npm run ${env.demoMode ? 'demo' : 'dev'}`,
+        );
+      }
       await disconnectDatabase();
       process.exit(1);
     }
     console.log(`[server] listening on http://localhost:${env.port} (${env.nodeEnv})`);
+    if (env.demoMode) {
+      console.log(
+        `[demo] DEMO MODE: database "${new URL(env.mongodbUri).pathname.slice(1)}", ` +
+          `follow-ups after ${env.followUpDelaysMinutes.join(' and ')} min. ` +
+          `Customer page: http://localhost:${env.port}/demo  Dashboard: http://localhost:${env.port}/`,
+      );
+    }
     startDispatcher();
     startInboxWatcher();
   });

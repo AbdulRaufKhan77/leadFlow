@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f3d3e">
+<title>{{BUSINESS_NAME}}: find your next home</title>
+<!--
+  LeadFlow demo: the CUSTOMER's side. A sample business website with an enquiry form.
+  It sends the enquiry to the public POST /api/leads, exactly like a real website would
+  (see "Connecting a website form" in the README). Served at /demo in demo mode only.
+  Link variants for different channels: /demo?source=instagram, ?source=facebook, ...
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #13201f; --muted: #5b6b6a; --line: #dfe6e4; --paper: #ffffff; --bg: #f4f1ea;
+    --brand: #0f3d3e; --brand-2: #c8a96a; --error: #b42318; --ok: #146c43;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header { padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; max-width: 1080px; margin: 0 auto; }
+  .logo { font-weight: 800; letter-spacing: .02em; color: var(--brand); font-size: 18px; }
+  .logo span { color: var(--brand-2); }
+  .tag { font-size: 13px; color: var(--muted); }
+
+  .hero {
+    max-width: 1080px; margin: 0 auto; padding: 8px 20px 48px;
+    display: grid; gap: 28px; align-items: start;
+  }
+  @media (min-width: 900px) { .hero { grid-template-columns: 1.1fr 1fr; padding-top: 32px; gap: 48px; } }
+
+  .pitch h1 { font-size: clamp(30px, 6vw, 46px); line-height: 1.1; margin: 8px 0 14px; color: var(--brand); letter-spacing: -.01em; }
+  .pitch p { color: var(--muted); font-size: 17px; margin: 0 0 20px; max-width: 34em; }
+  .photo {
+    height: 200px; border-radius: 18px; margin-bottom: 18px;
+    background:
+      radial-gradient(circle at 78% 28%, #f6d58e 0 34px, transparent 35px),
+      linear-gradient(180deg, #9fd3e6 0%, #d7eef3 55%, #e9dcc0 55%, #e2d1ad 100%);
+    position: relative; overflow: hidden;
+  }
+  .photo::before, .photo::after { content: ''; position: absolute; bottom: 45%; background: #fff; border-radius: 4px 4px 0 0; }
+  .photo::before { left: 12%; width: 34%; height: 34%; box-shadow: 0 -18px 0 -6px #c75b39; }
+  .photo::after { left: 52%; width: 22%; height: 52%; background: #f7f3ea; }
+  .points { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  .points li { display: flex; gap: 10px; align-items: center; color: var(--ink); }
+  .points li::before { content: '✓'; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 13px; flex: none; }
+
+  .card { background: var(--paper); border-radius: 18px; padding: 24px 20px; box-shadow: 0 10px 30px rgb(15 61 62 / .10); }
+  @media (min-width: 600px) { .card { padding: 28px; } }
+  .card h2 { margin: 0 0 4px; font-size: 22px; color: var(--brand); }
+  .card .sub { margin: 0 0 18px; color: var(--muted); font-size: 15px; }
+  label { display: block; font-size: 14px; font-weight: 600; margin: 14px 0 6px; }
+  label small { font-weight: 400; color: var(--muted); }
+  input, select, textarea {
+    width: 100%; font: inherit; color: var(--ink); background: #fff;
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px 12px;
+  }
+  textarea { min-height: 84px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: 1px; border-color: transparent; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .phone { display: grid; grid-template-columns: 92px 1fr; gap: 8px; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; position: relative; }
+  /* Real radio buttons (keyboard + screen readers), visually replaced by the labels. Kept
+     tiny and inside .choices so they can't push the page wider. */
+  .choices input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+  .choices label { margin: 0; text-align: center; padding: 11px; border: 1px solid var(--line); border-radius: 10px; font-weight: 600; cursor: pointer; }
+  .choices input:checked + label { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .choices input:focus-visible + label { outline: 2px solid var(--brand); outline-offset: 2px; }
+  button {
+    margin-top: 20px; width: 100%; padding: 14px; font: inherit; font-weight: 700; font-size: 17px;
+    border: 0; border-radius: 12px; background: var(--brand); color: #fff; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: default; }
+  .fine { font-size: 12px; color: var(--muted); margin: 12px 0 0; text-align: center; }
+  .error { color: var(--error); font-size: 14px; margin: 12px 0 0; white-space: pre-line; }
+  .thanks { text-align: center; padding: 20px 4px; }
+  .thanks .big { font-size: 48px; }
+  .thanks h2 { margin: 8px 0; }
+  .thanks p { color: var(--muted); }
+  .thanks a { color: var(--brand); font-weight: 600; }
+  footer { text-align: center; font-size: 12px; color: var(--muted); padding: 0 20px 32px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">{{BUSINESS_NAME}}<span>.</span></div>
+  <div class="tag">Villas · Apartments · Townhouses</div>
+</header>
+
+<main class="hero">
+  <section class="pitch">
+    <div class="photo" role="img" aria-label="Illustration of a villa"></div>
+    <h1>Find your next home, without the hassle.</h1>
+    <p>Tell us what you're looking for. A property advisor will get back to you with options that fit your budget and timeline.</p>
+    <ul class="points">
+      <li>Advisors who know every community</li>
+      <li>Buy or rent, from studios to villas</li>
+      <li>No obligation, no spam</li>
+    </ul>
+  </section>
+
+  <section class="card" aria-live="polite">
+    <form id="enquiry" novalidate>
+      <h2>Get options in your inbox</h2>
+      <p class="sub">Takes 30 seconds.</p>
+
+      <label for="name">Your name</label>
+      <input id="name" name="name" autocomplete="name" required maxlength="200">
+
+      <label>I want to</label>
+      <div class="choices">
+        <input type="radio" name="intent" id="buy" value="Buy" checked><label for="buy">Buy</label>
+        <input type="radio" name="intent" id="rent" value="Rent"><label for="rent">Rent</label>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="type">Property</label>
+          <select id="type" name="type">
+            <option>Villa</option><option>Apartment</option><option>Townhouse</option><option>Penthouse</option><option>Studio</option>
+          </select>
+        </div>
+        <div>
+          <label for="when">When</label>
+          <select id="when" name="when">
+            <option value="within a month">This month</option>
+            <option value="in 1-3 months" selected>1-3 months</option>
+            <option value="in 3-6 months">3-6 months</option>
+            <option value="just exploring, no timeline">Just exploring</option>
+          </select>
+        </div>
+      </div>
+
+      <label for="budget">Budget <small>(AED, optional)</small></label>
+      <input id="budget" name="budget" inputmode="numeric" placeholder="e.g. 2,500,000">
+
+      <label for="details">Anything specific? <small>(optional)</small></label>
+      <textarea id="details" name="details" maxlength="1500" placeholder="e.g. 3 bedrooms, near good schools, garden"></textarea>
+
+      <label for="phone">Phone or WhatsApp</label>
+      <div class="phone">
+        <select id="cc" name="cc" aria-label="Country code">
+          <option value="+971">🇦🇪 +971</option><option value="+966">🇸🇦 +966</option><option value="+92">🇵🇰 +92</option>
+          <option value="+91">🇮🇳 +91</option><option value="+44">🇬🇧 +44</option><option value="+1">🇺🇸 +1</option>
+        </select>
+        <input id="phone" name="phone" type="tel" autocomplete="tel-national" placeholder="50 123 4567">
+      </div>
+
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com">
+
+      <p id="error" class="error" role="alert" hidden></p>
+      <button id="submit">Send my enquiry</button>
+      <p class="fine">We'll only use your details to reply to this enquiry.</p>
+    </form>
+
+    <div id="thanks" class="thanks" hidden>
+      <div class="big">🏡</div>
+      <h2>Thank you, <span id="thanks-name"></span>!</h2>
+      <p>An advisor will be in touch shortly. Keep an eye on your phone and inbox.</p>
+      <p><a href="" id="again">Send another enquiry</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>{{BUSINESS_NAME}} · Demo website powered by LeadFlow</footer>
+
+<script>
+  // Which channel this lead "came from". Lets a demo show several sources: /demo?source=instagram
+  const SOURCES = ['WEBSITE', 'FACEBOOK', 'INSTAGRAM', 'GOOGLE_ADS', 'WHATSAPP', 'REFERRAL', 'OTHER'];
+  const requested = new URLSearchParams(location.search).get('source')?.toUpperCase();
+  const source = SOURCES.includes(requested) ? requested : 'WEBSITE';
+
+  const form = document.getElementById('enquiry');
+  const errorBox = document.getElementById('error');
+  const button = document.getElementById('submit');
+
+  function showError(text) {
+    errorBox.textContent = text;
+    errorBox.hidden = false;
+  }
+
+  // "050 123 4567" + "+971" -> "+971501234567" (the API wants international format).
+  function fullPhone(cc, local) {
+    const digits = local.replace(/\D/g, '').replace(/^0+/, '');
+    return digits ? cc + digits : '';
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errorBox.hidden = true;
+    const f = new FormData(form);
+
+    const name = f.get('name').trim();
+    const email = f.get('email').trim();
+    const phone = fullPhone(f.get('cc'), f.get('phone'));
+    const budgetDigits = f.get('budget').replace(/\D/g, '');
+    if (!name) return showError('Please tell us your name.');
+    if (!email && !phone) return showError('Please leave a phone number or an email so we can reach you.');
+
+    // One readable sentence for the sales team (and for the AI that scores the lead).
+    const details = f.get('details').trim();
+    const requirements = `${f.get('intent')} a ${f.get('type').toLowerCase()}, ${f.get('when')}.${details ? ' ' + details : ''}`;
+
+    const lead = { name, source, businessType: f.get('type'), requirements };
+    if (email) lead.email = email;
+    if (phone) lead.phone = phone;
+    if (budgetDigits) lead.budget = Number(budgetDigits);
+
+    button.disabled = true;
+    button.textContent = 'Sending…';
+    try {
+      const res = await fetch('/api/leads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(lead) });
+      // 409 = we already have this enquiry: from the customer's point of view, that's a success too.
+      if (res.status === 201 || res.status === 409) {
+        document.getElementById('thanks-name').textContent = name.split(' ')[0];
+        form.hidden = true;
+        document.getElementById('thanks').hidden = false;
+        return;
+      }
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 429) return showError('Too many enquiries from this connection. Please try again in a few minutes.');
+      if (res.status === 400 && Array.isArray(body.error?.details)) {
+        return showError(body.error.details.map((d) => d.message).join('\n'));
+      }
+      showError('Something went wrong. Please try again.');
+    } catch {
+      showError('No connection. Please check your internet and try again.');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Send my enquiry';
+    }
+  });
+
+  document.getElementById('again').addEventListener('click', (e) => {
+    e.preventDefault();
+    form.reset();
+    document.getElementById('thanks').hidden = true;
+    form.hidden = false;
+  });
+</script>
+</body>
+</html>

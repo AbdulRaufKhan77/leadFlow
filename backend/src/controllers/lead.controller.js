@@ -20,12 +20,12 @@ export async function getLead(req, res) {
 }
 
 export async function updateLead(req, res) {
-  const lead = await leadService.updateLead(req.validated.params.id, req.validated.body);
+  const lead = await leadService.updateLead(req.validated.params.id, req.validated.body, req.user.name);
   res.json({ data: lead });
 }
 
 export async function updateLeadStatus(req, res) {
-  const lead = await leadService.updateLeadStatus(req.validated.params.id, req.validated.body.status);
+  const lead = await leadService.updateLeadStatus(req.validated.params.id, req.validated.body.status, req.user.name);
   res.json({ data: lead });
 }
 
@@ -33,4 +33,14 @@ export async function updateLeadStatus(req, res) {
 export async function scoreLead(req, res) {
   const event = await queueLeadScore(req.validated.params.id);
   res.status(202).json({ data: event });
+}
+
+export async function contactLead(req, res) {
+  const lead = await leadService.contactLead(req.validated.params.id, req.validated.body, req.user.name);
+  res.json({ data: lead });
+}
+
+export async function addNote(req, res) {
+  const lead = await leadService.addNote(req.validated.params.id, req.validated.body.text, req.user.name);
+  res.status(201).json({ data: lead });
 }

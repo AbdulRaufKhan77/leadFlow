@@ -14,6 +14,8 @@ export const LEAD_SOURCES = [
 ];
 
 export const AI_LABELS = ['HOT', 'WARM', 'COLD'];
+export const CONTACT_CHANNELS = ['CALL', 'WHATSAPP', 'EMAIL', 'MEETING', 'OTHER'];
+export const ACTIVITY_TYPES = ['CONTACTED', 'STATUS_CHANGED', 'NOTE', 'FOLLOW_UPS_STOPPED', 'FOLLOW_UPS_RESUMED'];
 
 // International (E.164) format: "+" then 8-15 digits, e.g. +971501234567.
 export const PHONE_REGEX = /^\+[1-9]\d{7,14}$/;
@@ -33,6 +35,22 @@ const leadSchema = new mongoose.Schema(
     assignedTo: { type: String, trim: true },
     // Last time a *person* contacted the lead. Automatic follow-ups stop once this is set.
     lastContactedAt: { type: Date },
+    // First time a person contacted the lead. Used for the "response time" stat.
+    firstContactedAt: { type: Date },
+    // Switched on by a salesperson: no more automatic follow-ups for this lead.
+    followUpsStopped: { type: Boolean, default: false },
+
+    // What people did with this lead, newest last: contacts, status changes, notes.
+    activity: [
+      {
+        _id: false,
+        type: { type: String, enum: ACTIVITY_TYPES, required: true },
+        channel: { type: String, enum: CONTACT_CHANNELS }, // CONTACTED only
+        text: { type: String }, // note text, or "NEW -> CONTACTED"
+        by: { type: String, required: true }, // user name
+        at: { type: Date, required: true },
+      },
+    ],
 
     // Filled in by the lead.score job (services/ai.service.js). Empty until scored.
     aiScore: {
@@ -82,6 +100,9 @@ leadSchema.index({ source: 1, createdAt: -1 });
 // Unsubscribe link lookup; reply matching by Message-ID.
 leadSchema.index({ unsubscribeToken: 1 }, { unique: true, sparse: true });
 leadSchema.index({ 'followUps.messageId': 1 });
+// Dashboard "needs attention" lists.
+leadSchema.index({ status: 1, lastContactedAt: 1, 'aiScore.score': -1 });
+leadSchema.index({ repliedAt: -1 });
 
 // "Hottest leads first".
 leadSchema.index({ 'aiScore.score': -1, createdAt: -1 });

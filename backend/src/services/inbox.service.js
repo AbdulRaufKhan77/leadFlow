@@ -116,10 +116,16 @@ export async function handleIncomingEmail({ fromAddress, subject, inReplyTo, ref
   }
   if (!lead) return null;
 
+  return (await markReplied(lead, subject)) ? lead._id : null;
+}
+
+// The lead replied: stop follow-ups and alert sales. Only once per lead.
+// Also used by the demo's "simulate customer reply" button (routes/demo.routes.js).
+export async function markReplied(lead, subject) {
   const result = await Lead.updateOne({ _id: lead._id, repliedAt: { $exists: false } }, { $set: { repliedAt: new Date() } });
-  if (result.modifiedCount === 0) return null; // already handled
+  if (result.modifiedCount === 0) return false; // already handled
 
   await queueReplyAlert(lead, { subject });
   console.log(`[inbox] ${lead.email} replied ("${subject}"): follow-ups stopped, sales alerted`);
-  return lead._id;
+  return true;
 }
