@@ -20,15 +20,17 @@ const MAX_RETRY_DELAY_MS = 60 * 60 * 1000;
 // (nextAttemptAt = createdAt + FOLLOW_UP_DELAYS_MINUTES).
 export async function createLeadEvents(lead) {
   const leadId = String(lead._id);
-  const events = [{ eventId: randomUUID(), eventType: 'lead.notify_sales', data: { leadId, name: lead.name } }];
+  const { companyId } = lead;
+  const events = [{ eventId: randomUUID(), eventType: 'lead.notify_sales', companyId, data: { leadId, name: lead.name } }];
 
   if (isAiEnabled()) {
-    events.push({ eventId: randomUUID(), eventType: 'lead.score', data: { leadId } });
+    events.push({ eventId: randomUUID(), eventType: 'lead.score', companyId, data: { leadId } });
 
     env.followUpDelaysMinutes.forEach((minutes, index) => {
       events.push({
         eventId: randomUUID(),
         eventType: 'lead.follow_up',
+        companyId,
         data: { leadId, followUpNumber: index + 1 },
         nextAttemptAt: new Date(lead.createdAt.getTime() + minutes * 60_000),
       });
@@ -39,11 +41,11 @@ export async function createLeadEvents(lead) {
 }
 
 // POST /api/leads/:id/score: score again, e.g. after the requirements were edited.
-export async function queueLeadScore(leadId) {
+export async function queueLeadScore(companyId, leadId) {
   if (!isAiEnabled()) throw new AppError(409, 'AI_DISABLED', 'AI is off: set OPENAI_API_KEY in backend/.env');
-  const exists = await Lead.exists({ _id: leadId });
+  const exists = await Lead.exists({ _id: leadId, companyId });
   if (!exists) throw new AppError(404, 'NOT_FOUND', 'Lead not found');
-  return AutomationEvent.create({ eventId: randomUUID(), eventType: 'lead.score', data: { leadId: String(leadId) } });
+  return AutomationEvent.create({ eventId: randomUUID(), eventType: 'lead.score', companyId, data: { leadId: String(leadId) } });
 }
 
 // Called by services/inbox.service.js when a lead replied: tell sales right away.
@@ -51,6 +53,7 @@ export async function queueReplyAlert(lead, reply) {
   return AutomationEvent.create({
     eventId: randomUUID(),
     eventType: 'lead.reply_alert',
+    companyId: lead.companyId,
     data: { leadId: String(lead._id), name: lead.name, subject: reply.subject ?? '' },
   });
 }
@@ -67,6 +70,12 @@ const HANDLERS = {
   'lead.reply_alert': { isEnabled: () => true, run: sendReplyAlert },
 };
 
+// The lead a job is about. Also checks the company, as a safety net: a job can only ever
+// touch a lead of its own company.
+function findEventLead(event) {
+  return Lead.findOne({ _id: event.data.leadId, companyId: event.companyId }).lean();
+}
+
 // Event types this process can handle. Others (AI jobs without a key) stay PENDING.
 function enabledEventTypes() {
   return Object.keys(HANDLERS).filter((type) => HANDLERS[type].isEnabled());
@@ -74,7 +83,7 @@ function enabledEventTypes() {
 
 // Plain text on purpose: lead data can't inject HTML.
 async function notifySales(event) {
-  const lead = await Lead.findById(event.data.leadId).lean();
+  const lead = await findEventLead(event);
   if (!lead) return 'skipped: lead not found';
 
   const text = [
@@ -100,7 +109,7 @@ async function notifySales(event) {
 }
 
 async function handleLeadScore(event) {
-  const lead = await Lead.findById(event.data.leadId).lean();
+  const lead = await findEventLead(event);
   if (!lead) return 'skipped: lead not found';
 
   const result = await scoreLead(lead);
@@ -111,7 +120,7 @@ async function handleLeadScore(event) {
 async function handleFollowUp(event) {
   const number = event.data.followUpNumber;
 
-  const lead = await Lead.findById(event.data.leadId).lean();
+  const lead = await findEventLead(event);
   const skipReason = followUpSkipReason(lead, number);
   if (skipReason) return `skipped: ${skipReason}`;
 
@@ -155,7 +164,7 @@ async function ensureUnsubscribeToken(lead) {
 }
 
 async function sendReplyAlert(event) {
-  const lead = await Lead.findById(event.data.leadId).lean();
+  const lead = await findEventLead(event);
   if (!lead) return 'skipped: lead not found';
 
   const text = [
@@ -306,8 +315,8 @@ async function recordFailure(event, err) {
 // Inspecting and retrying events (used by routes/automation.routes.js)
 // ---------------------------------------------------------------------------
 
-export async function listEvents({ page, limit, status, leadId }) {
-  const filter = {};
+export async function listEvents(companyId, { page, limit, status, leadId }) {
+  const filter = { companyId };
   if (status) filter.status = status;
   if (leadId) filter['data.leadId'] = leadId;
 
@@ -324,15 +333,15 @@ export async function listEvents({ page, limit, status, leadId }) {
 }
 
 // Puts a FAILED event back in the queue with a fresh set of attempts.
-export async function retryEvent(eventId) {
+export async function retryEvent(companyId, eventId) {
   const event = await AutomationEvent.findOneAndUpdate(
-    { eventId, status: 'FAILED' },
+    { eventId, companyId, status: 'FAILED' },
     { $set: { status: 'PENDING', attempts: 0, nextAttemptAt: new Date() } },
     { returnDocument: 'after' },
   ).lean();
   if (event) return event;
 
-  const exists = await AutomationEvent.exists({ eventId });
+  const exists = await AutomationEvent.exists({ eventId, companyId });
   if (!exists) throw new AppError(404, 'NOT_FOUND', 'Event not found');
   throw new AppError(409, 'NOT_RETRYABLE', 'Only FAILED events can be retried');
 }

@@ -7,6 +7,7 @@ import { cors } from './middleware/cors.middleware.js';
 import { errorHandler, notFoundHandler } from './middleware/error.middleware.js';
 import healthRoutes from './routes/health.routes.js';
 import leadRoutes from './routes/lead.routes.js';
+import formRoutes from './routes/form.routes.js';
 import automationRoutes from './routes/automation.routes.js';
 import unsubscribeRoutes from './routes/unsubscribe.routes.js';
 import authRoutes from './routes/auth.routes.js';
@@ -34,8 +35,9 @@ export function createApp() {
   app.use('/api/health', healthRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/dashboard', dashboardRoutes); // logged-in user or API key
-  app.use('/api/leads', leadRoutes);
-  app.use('/api/automation-events', automationRoutes); // all admin (API key)
+  app.use('/api/forms', formRoutes); // public: website forms (form key in the URL)
+  app.use('/api/leads', leadRoutes); // logged-in user or the company's API key
+  app.use('/api/automation-events', automationRoutes); // logged-in user or the company's API key
   app.use('/api/unsubscribe', unsubscribeRoutes); // public, link in follow-up emails
 
   // Demo mode only: the customer page and the demo helpers.

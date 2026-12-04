@@ -11,9 +11,12 @@
   "scripts": {
     "start": "node --env-file=.env src/server.js",
     "dev": "node --env-file=.env --watch src/server.js",
+    "create-company": "node --env-file=.env scripts/create-company.js",
     "create-user": "node --env-file=.env scripts/create-user.js",
+    "migrate:companies": "node --env-file=.env scripts/migrate-companies.js",
     "demo": "DEMO_MODE=true node --env-file=.env src/server.js",
-    "demo:reset": "DEMO_MODE=true node --env-file=.env scripts/demo-reset.js"
+    "demo:reset": "DEMO_MODE=true node --env-file=.env scripts/demo-reset.js",
+    "test": "node --env-file=.env --test test/*.test.js"
   },
   "dependencies": {
     "express": "^5.3.0",

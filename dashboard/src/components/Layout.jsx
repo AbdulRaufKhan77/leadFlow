@@ -17,7 +17,7 @@ export default function Layout() {
           <NavLink to="/stats"><span className="nav-icon" aria-hidden="true">📊</span>Stats</NavLink>
         </nav>
         <div className="user">
-          <span className="muted hide-mobile">{user.name}</span>
+          <span className="muted hide-mobile">{user.name} · {user.companyName}</span>
           <button className="link" onClick={logout}>Log out</button>
         </div>
       </header>

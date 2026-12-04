@@ -20,6 +20,9 @@ const automationEventSchema = new mongoose.Schema(
     // Unique id per job, used in logs and in the retry URL.
     eventId: { type: String, required: true, unique: true },
     eventType: { type: String, required: true },
+    // Same company as the lead the job is about. The dispatcher runs jobs of all companies;
+    // the API only shows a company its own.
+    companyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required: true },
     data: { type: Object, required: true },
 
     status: { type: String, enum: EVENT_STATUSES, default: 'PENDING' },
@@ -40,6 +43,8 @@ const automationEventSchema = new mongoose.Schema(
 // Dispatcher queries: due PENDING events, and PROCESSING events with an expired lock.
 automationEventSchema.index({ status: 1, nextAttemptAt: 1 });
 automationEventSchema.index({ status: 1, lockedUntil: 1 });
+// A company's job list (GET /api/automation-events).
+automationEventSchema.index({ companyId: 1, createdAt: -1 });
 // Look up the events of a lead.
 automationEventSchema.index({ 'data.leadId': 1 });
 

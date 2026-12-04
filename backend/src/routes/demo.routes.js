@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Router } from 'express';
-import { env } from '../config/env.js';
 import { Lead } from '../models/Lead.js';
+import { Company } from '../models/Company.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validation.middleware.js';
@@ -12,15 +12,25 @@ import { markReplied } from '../services/inbox.service.js';
 
 // ---------------------------------------------------------------------------
 // GET /demo: the customer's side, a sample business website with an enquiry form.
-// It posts to the public POST /api/leads, exactly like a real website would.
+// It posts to the demo company's form (POST /api/forms/<formKey>/leads), exactly like a
+// real website would. The demo database has one company, created by `npm run demo:reset`.
 // ---------------------------------------------------------------------------
 
 const template = readFileSync(new URL('../../demo/index.html', import.meta.url), 'utf8');
 
 export const demoPageRoutes = Router();
 
-demoPageRoutes.get('/', (req, res) => {
-  res.type('html').send(template.replaceAll('{{BUSINESS_NAME}}', escapeHtml(env.businessName)));
+demoPageRoutes.get('/', async (req, res) => {
+  const company = await Company.findOne().sort({ createdAt: 1 }).lean();
+  if (!company) {
+    res.status(503).type('text').send('No demo company yet. Run "npm run demo:reset" in backend/, then reload this page.');
+    return;
+  }
+  res.type('html').send(
+    template
+      .replaceAll('{{BUSINESS_NAME}}', escapeHtml(company.name))
+      .replaceAll('{{FORM_KEY}}', encodeURIComponent(company.formKey)),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -34,7 +44,7 @@ demoApiRoutes.use(requireAuth);
 // Pretends the lead answered a follow-up email. Runs the same code as a real reply
 // detected in the inbox: follow-ups stop and sales gets the "<name> replied!" email.
 demoApiRoutes.post('/leads/:id/simulate-reply', validate({ params: leadIdParamsSchema }), async (req, res) => {
-  const lead = await Lead.findById(req.validated.params.id).lean();
+  const lead = await Lead.findOne({ _id: req.validated.params.id, companyId: req.user.companyId }).lean();
   if (!lead) throw new AppError(404, 'NOT_FOUND', 'Lead not found');
   if (lead.repliedAt) throw new AppError(409, 'ALREADY_REPLIED', 'This lead has already replied');
 

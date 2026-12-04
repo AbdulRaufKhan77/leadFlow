@@ -10,7 +10,7 @@ router.use(requireAuth);
 
 // GET /api/dashboard/attention -> { replied: [...], hot: [...], waiting: [...] }
 router.get('/attention', async (req, res) => {
-  res.json({ data: await dashboardService.getAttention() });
+  res.json({ data: await dashboardService.getAttention(req.user.companyId) });
 });
 
 // GET /api/dashboard/stats?days=7 (1-365)
@@ -18,7 +18,7 @@ router.get(
   '/stats',
   validate({ query: z.strictObject({ days: z.coerce.number().int().min(1).max(365).default(7) }) }),
   async (req, res) => {
-    res.json({ data: await dashboardService.getStats(req.validated.query.days) });
+    res.json({ data: await dashboardService.getStats(req.user.companyId, req.validated.query.days) });
   },
 );
 

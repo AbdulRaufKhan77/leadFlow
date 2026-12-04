@@ -2,6 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { User } from '../models/User.js';
 import { Session } from '../models/Session.js';
+import { Company } from '../models/Company.js';
 import { AppError } from '../middleware/error.middleware.js';
 
 const scryptAsync = promisify(scrypt);
@@ -39,7 +40,8 @@ const DUMMY_HASH = await hashPassword('dummy-password-for-timing');
 export async function login(email, password) {
   const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+passwordHash');
   const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || !ok) throw new AppError(401, 'INVALID_LOGIN', 'Invalid email or password');
+  const company = user && (await Company.findById(user.companyId).select('name').lean());
+  if (!user || !ok || !company) throw new AppError(401, 'INVALID_LOGIN', 'Invalid email or password');
 
   const token = randomBytes(32).toString('base64url');
   await Session.create({
@@ -48,7 +50,7 @@ export async function login(email, password) {
     expiresAt: new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000),
   });
   await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
-  return { user: publicUser(user), token };
+  return { user: publicUser(user, company), token };
 }
 
 export async function logout(token) {
@@ -61,21 +63,33 @@ export async function userForToken(token) {
   const session = await Session.findOne({ tokenHash: hashToken(token), expiresAt: { $gt: new Date() } }).lean();
   if (!session) return null;
   const user = await User.findById(session.userId).lean();
-  return user ? publicUser(user) : null;
+  if (!user) return null;
+  const company = await Company.findById(user.companyId).select('name').lean();
+  return company ? publicUser(user, company) : null;
 }
 
-export async function createUser({ email, name, password, role }) {
+export async function createUser({ companyId, email, name, password, role }) {
   if (password.length < MIN_PASSWORD_LENGTH) {
     throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
   }
-  const user = await User.create({ email, name, role, passwordHash: await hashPassword(password) });
-  return publicUser(user);
+  const company = await Company.findById(companyId).select('name').lean();
+  if (!company) throw new Error(`Company ${companyId} not found`);
+  const user = await User.create({ companyId, email, name, role, passwordHash: await hashPassword(password) });
+  return publicUser(user, company);
 }
 
 function hashToken(token) {
   return createHash('sha256').update(token).digest('hex');
 }
 
-function publicUser(user) {
-  return { id: String(user._id), name: user.name, email: user.email, role: user.role };
+// What the API and dashboard know about the logged-in user. companyId scopes every query.
+function publicUser(user, company) {
+  return {
+    id: String(user._id),
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    companyId: String(user.companyId),
+    companyName: company.name,
+  };
 }

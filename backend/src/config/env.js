@@ -21,9 +21,6 @@ export const env = {
     ? process.env.DEMO_MONGODB_URI || 'mongodb://localhost:27017/leadflow_demo'
     : required('MONGODB_URI'),
 
-  // Key for the admin endpoints (everything except creating a lead and the health check).
-  // Sent as the X-API-Key header. Generate with: openssl rand -hex 32
-  apiKey: required('API_KEY'),
   // Websites allowed to call the API from the browser, comma-separated, e.g.
   // "https://yoursite.com,https://www.yoursite.com". Empty = none.
   corsOrigins: (process.env.CORS_ORIGINS ?? '')
@@ -92,10 +89,6 @@ function parseNumberList(text) {
     throw new Error(`FOLLOW_UP_DELAYS_MINUTES must be a comma-separated list of numbers > 0, got "${text}"`);
   }
   return values;
-}
-
-if (env.apiKey.length < 16 || env.apiKey === 'change-me') {
-  throw new Error('API_KEY must be at least 16 characters (generate one with: openssl rand -hex 32)');
 }
 
 if (!Number.isFinite(env.duplicateWindowHours) || env.duplicateWindowHours < 0) {

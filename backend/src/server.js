@@ -3,11 +3,14 @@ import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { createApp } from './app.js';
 import { startDispatcher, stopDispatcher } from './services/automation.service.js';
 import { startInboxWatcher, stopInboxWatcher } from './services/inbox.service.js';
+import { Lead } from './models/Lead.js';
+import { User } from './models/User.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function start() {
   await connectDatabase();
+  await warnIfNotMigrated();
 
   const app = createApp();
   // Express 5 passes listen errors (e.g. EADDRINUSE) to this callback instead of throwing.
@@ -65,6 +68,17 @@ async function start() {
     console.error('[server] unhandled rejection:', err);
     shutdown('unhandledRejection', 1);
   });
+}
+
+// Data from before company accounts has no companyId and is invisible until migrated.
+async function warnIfNotMigrated() {
+  const noCompany = { companyId: { $exists: false } };
+  if ((await Lead.exists(noCompany)) || (await User.exists(noCompany))) {
+    console.warn(
+      '[server] Some leads or users don\'t belong to a company yet, so nobody can see them.\n' +
+        `         Run once: npm run migrate:companies${env.demoMode ? ' (demo: npm run demo:reset)' : ''}`,
+    );
+  }
 }
 
 start().catch((err) => {

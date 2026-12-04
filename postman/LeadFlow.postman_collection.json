@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "LeadFlow API",
-    "description": "LeadFlow backend API. Run top to bottom: 'Create lead' stores leadId, and later requests use it.\nEach run generates a unique email/phone, so the duplicate check never blocks a re-run.\nSelect the 'LeadFlow Local' environment (baseUrl = http://localhost:5000/api).\nAdmin endpoints need the API key: set apiKey in the environment to API_KEY from backend/.env (it is sent as X-API-Key).",
+    "description": "LeadFlow backend API. Run top to bottom: 'Create lead' stores leadId, and later requests use it.\nEach run generates a unique email/phone, so the duplicate check never blocks a re-run.\nSelect the 'LeadFlow Local' environment (baseUrl = http://localhost:5000/api).\nEvery request needs your company's API key: set apiKey in the environment to the key printed by `npm run create-company` (or your old API_KEY after `npm run migrate:companies`). It is sent as X-API-Key, and only gives access to that company's leads.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [

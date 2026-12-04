@@ -42,9 +42,9 @@ You need:
 ```bash
 # 1. Backend
 cd backend
-cp .env.example .env      # then set API_KEY (openssl rand -hex 32), and optionally OPENAI_API_KEY and the business name
+cp .env.example .env      # optionally set OPENAI_API_KEY and the business name
 npm install
-npm run create-user -- you@company.com "Your Name" owner     # asks for a password (min 10 characters)
+npm run create-company -- "Your Company" you@company.com "Your Name"   # asks for a password (min 10 characters)
 
 # 2. Dashboard (build once; the backend serves it)
 cd ../dashboard
@@ -60,7 +60,11 @@ Open **http://localhost:5000/** and log in. `curl http://localhost:5000/api/heal
 
 Working on the dashboard itself? Keep the backend running and use `cd dashboard && npm run dev`: it opens http://localhost:5173 with instant reload and forwards `/api` to the backend.
 
+`create-company` prints the company's **form key** (for its website forms) and **API key** (for scripts and Postman, shown only once).
+
 `backend/.env` is gitignored. Never commit it.
+
+**Updating from a version before company accounts?** Run `cd backend && npm run migrate:companies` once. It puts your existing leads, jobs and users into one company (your old `API_KEY` becomes that company's API key, so Postman keeps working) and updates the database indexes. Until then the server warns at startup and the dashboard shows no leads. For the demo database, `npm run demo:reset` does the same.
 
 ## Giving a demo
 
@@ -118,18 +122,21 @@ dashboard/src/
 
 ### Users and login
 
-Users log in with email and password. There's no sign-up page yet; create users from the terminal:
+Every user belongs to one **company** and only ever sees that company's leads, jobs and stats. There's no sign-up page yet; create companies and users from the terminal:
 
 ```bash
 cd backend
-npm run create-user -- sara@company.com "Sara Khan" member      # owner | member
+npm run create-company -- "Sara Realty" owner@sararealty.com "Owner Name"   # new company + its owner
+npm run create-user -- sara@sararealty.com "Sara Khan" member               # add someone (owner | member)
 ```
+
+With more than one company, `create-user` asks for the company id as a last argument and lists the companies.
 
 - Passwords are hashed with scrypt (built into Node). Minimum 10 characters.
 - Logging in sets an `httpOnly`, `SameSite=Lax` session cookie (30 days; `Secure` when `NODE_ENV=production`). The session is stored in MongoDB (`sessions`, token hashed) and logging out deletes it.
 - Change requests sent with the cookie must come from our own origin (CSRF check), otherwise `403`.
 - Login is rate limited to 10 attempts per 15 minutes per IP. A wrong email and a wrong password get the same answer.
-- Scripts and Postman can keep using `X-API-Key` instead of logging in.
+- Scripts and Postman can use the company's API key (`X-API-Key` header) instead of logging in. It only gives access to that company.
 
 ## Backend
 
@@ -145,11 +152,12 @@ backend/src/
 ├── middleware/
 │   ├── logger.middleware.js    One log line per request: METHOD URL STATUS TIME
 │   ├── cors.middleware.js      Lets the websites in CORS_ORIGINS call the API from the browser
-│   ├── auth.middleware.js      requireAuth: session cookie or X-API-Key; CSRF origin check
+│   ├── auth.middleware.js      requireAuth: session cookie or company API key -> req.user.companyId; CSRF check
 │   ├── rateLimit.middleware.js Per-IP limits: lead submissions and logins
 │   ├── validation.middleware.js  validate({ body, query, params }) with Zod schemas
 │   └── error.middleware.js     AppError, 404 handler, central error handler
 ├── models/
+│   ├── Company.js              A business using LeadFlow: name, form key, API key (hashed)
 │   ├── Lead.js                 Lead schema, allowed values, indexes, aiScore, followUps
 │   ├── AutomationEvent.js      Outbox / background job queue
 │   ├── User.js                 Dashboard users
@@ -157,7 +165,8 @@ backend/src/
 ├── validators/
 │   └── lead.validator.js       Zod schemas and email/phone normalization
 ├── services/
-│   ├── lead.service.js         Duplicate check, create, list, get and update
+│   ├── company.service.js      Create companies; find one by form key or API key
+│   ├── lead.service.js         Duplicate check, create, list, get and update (always within one company)
 │   ├── automation.service.js   Background jobs: creates them, runs them, retries. One handler per job type
 │   ├── ai.service.js           OpenAI calls and prompts (scoring, follow-up writing)
 │   ├── mail.service.js         Sends email over SMTP, or prints it to the console
@@ -172,12 +181,15 @@ backend/src/
 │   ├── auth.routes.js          Login, logout, current user
 │   ├── dashboard.routes.js     Data for the dashboard
 │   ├── unsubscribe.routes.js   Public unsubscribe page
+│   ├── form.routes.js          Public: website forms submit leads (form key in the URL)
 │   └── lead.routes.js          URL → validate() → controller
 ├── app.js                      Builds the Express app (middleware + routes)
 └── server.js                   Starts the app, handles graceful shutdown
 ```
 
 Each request flows `route → validate() → controller → service → model`. Errors thrown anywhere, including in async code, reach `error.middleware.js`.
+
+**Company isolation.** Every service function takes the caller's `companyId` first (from `req.user`, set by `requireAuth`), and every lead, job and stats query filters by it. Another company's lead id answers `404`, exactly like an id that doesn't exist. Background jobs carry the `companyId` of their lead. `backend/test/isolation.test.js` checks all of this (`npm test`).
 
 ### Error format
 
@@ -229,12 +241,13 @@ The API rejects unknown fields, so a typo such as `emial` comes back as an error
 
 Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `data`.
 
-**Public** endpoints are marked 🌐. Everything else needs a logged-in dashboard session (cookie) or the header `X-API-Key: <API_KEY>`.
+**Public** endpoints are marked 🌐. Everything else needs a logged-in dashboard session (cookie) or the company's API key in the header `X-API-Key`, and only sees that company's data.
 
 | Method | Path | Body / query | Success |
 |---|---|---|---|
 | `GET` | `/health` 🌐 | | `200` (`503` when the DB is down) |
-| `POST` | `/leads` 🌐 | lead fields | `201 { data: lead }`. Rate limited per IP |
+| `POST` | `/forms/:formKey/leads` 🌐 | lead fields | `201 { data: { id } }`. For website forms. Rate limited per IP. `404 FORM_NOT_FOUND` for an unknown key |
+| `POST` | `/leads` | lead fields | `201 { data: lead }`. Add a lead by hand or from a script |
 | `GET` | `/leads` | `page`, `limit` (≤100, default 20), `status`, `priority`, `source`, `aiLabel` (`HOT` `WARM` `COLD`), `search`, `sort` (`newest` default, or `score`) | `200 { data: [...], pagination }` |
 | `GET` | `/leads/:id` | | `200 { data: lead }` |
 | `PATCH` | `/leads/:id` | any of: `name` `email` `phone` `source` `businessType` `requirements` `budget` `priority` `assignedTo` `lastContactedAt` | `200 { data: lead }` |
@@ -251,10 +264,11 @@ Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `
 | `POST` | `/automation-events/:eventId/retry` | | `200` (FAILED jobs only, else `409 NOT_RETRYABLE`) |
 
 ```bash
-KEY=<API_KEY from backend/.env>
+KEY=<your company's API key>
+FORM=<your company's form key>
 
-# Create (public)
-curl -X POST http://localhost:5000/api/leads -H 'Content-Type: application/json' -d '{
+# Create, like a website form does (public)
+curl -X POST http://localhost:5000/api/forms/$FORM/leads -H 'Content-Type: application/json' -d '{
   "name": "Sara Khan", "email": "sara@example.com", "phone": "+971501234567",
   "source": "WEBSITE", "businessType": "Villa",
   "requirements": "3-bed villa, moving next month", "budget": 2500000 }'
@@ -280,10 +294,10 @@ curl -X POST -H "X-API-Key: $KEY" http://localhost:5000/api/automation-events/<e
 
 ## Connecting a website form
 
-Your website sends leads straight to the public endpoint. Add the site's address to `CORS_ORIGINS` in `backend/.env` (e.g. `CORS_ORIGINS=https://yoursite.com,https://www.yoursite.com`) and restart the backend. Then, in the site's JavaScript:
+Your website sends leads to your company's public form endpoint: `/api/forms/<form key>/leads` (`create-company` printed the form key). Add the site's address to `CORS_ORIGINS` in `backend/.env` (e.g. `CORS_ORIGINS=https://yoursite.com,https://www.yoursite.com`) and restart the backend. Then, in the site's JavaScript:
 
 ```js
-const response = await fetch('https://<your-api>/api/leads', {
+const response = await fetch('https://<your-api>/api/forms/<form key>/leads', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ name, email, phone, source: 'WEBSITE', requirements, budget }),
@@ -294,20 +308,22 @@ else if (response.status === 429) { /* too many tries: ask to wait */ }
 else { /* 400: show (await response.json()).error.details */ }
 ```
 
-**Never put `API_KEY` in website code.** Anyone can read it there. The website only ever creates leads, which doesn't need the key.
+The form key isn't a secret: it only lets people submit leads to your company. **Never put the API key in website code.** Anyone can read it there, and it opens all of your company's leads.
 
 ## Security
 
 | What | How |
 |---|---|
 | **Dashboard** | Email + password login, `httpOnly` session cookie, CSRF origin check, login rate limit (see [Users and login](#users-and-login)) |
-| **Admin endpoints** (read/edit leads, re-score, jobs) | Need a logged-in session or `X-API-Key` equal to `API_KEY` (compared in constant time). The backend refuses to start without a key of at least 16 characters |
-| **Creating leads** (public, for website forms) | Rate limited per IP: `LEAD_RATE_LIMIT_MAX` per `LEAD_RATE_LIMIT_WINDOW_MINUTES` (default 10 per 15 min), then `429` |
+| **Companies** | Every query filters by the caller's company; another company's ids answer `404`. Tested by `npm test` |
+| **Admin endpoints** (read/edit leads, re-score, jobs) | Need a logged-in session or the company's API key (`X-API-Key`). Only a SHA-256 hash of the key is stored |
+| **Website forms** (public, `/api/forms/<form key>/leads`) | Rate limited per IP: `LEAD_RATE_LIMIT_MAX` per `LEAD_RATE_LIMIT_WINDOW_MINUTES` (default 10 per 15 min), then `429` |
 | **Browsers on other sites** | Blocked unless the site is in `CORS_ORIGINS`. (CORS only affects browsers; servers, curl and Postman aren't limited by it, which is why the API key still matters) |
 
 Known limits:
 - Rate-limit counts live in memory: they reset on restart and aren't shared between several API instances. Behind a proxy (nginx, a load balancer, most hosting platforms), set `TRUST_PROXY=true`, otherwise every visitor looks like the proxy's IP and they share one limit.
-- One company per installation: every user sees every lead. Separate company accounts are the next step.
+- `CORS_ORIGINS`, the sender address and the other settings in `backend/.env` are still shared by all companies. Per-company settings are the next step.
+- Reply detection's fallback (matching the sender's address, when the reply doesn't quote our email) picks the newest lead with that email across all companies.
 - `owner` and `member` roles are stored but not enforced yet.
 - A `409 DUPLICATE_LEAD` answer tells the caller that this email or phone was already submitted recently.
 
@@ -403,7 +419,7 @@ To send real email, fill in the `SMTP_*` values. For Gmail: `SMTP_HOST=smtp.gmai
 | `DEMO_MODE` | `false` | Set by `npm run demo`. See [Giving a demo](#giving-a-demo) |
 | `DEMO_MONGODB_URI` | `mongodb://localhost:27017/leadflow_demo` | Database used in demo mode |
 | `DEMO_FOLLOW_UP_DELAYS_MINUTES` | `1,3` | Follow-up delays in demo mode |
-| `API_KEY` | (required, ≥ 16 characters) | Admin key, sent as `X-API-Key`. Generate with `openssl rand -hex 32` |
+| `API_KEY` | (no longer used) | Only read once by `npm run migrate:companies`, which keeps it as the first company's API key. Each company now has its own key |
 | `CORS_ORIGINS` | (empty) | Websites allowed to call the API from the browser, comma-separated |
 | `LEAD_RATE_LIMIT_MAX` / `LEAD_RATE_LIMIT_WINDOW_MINUTES` | `10` / `15` | Public lead submissions per IP per window |
 | `TRUST_PROXY` | `false` | Set `true` behind a proxy or load balancer |
@@ -432,7 +448,7 @@ Variables already set in the shell win over `backend/.env`, which is handy for o
 FOLLOW_UP_DELAYS_MINUTES=0.5,1 npm start
 ```
 
-**Testing tip:** a second backend for experiments must use its own database (e.g. `MONGODB_URI=mongodb://localhost:27017/leadflow_test PORT=5056 npm start`). Two backends on the same database share one job queue, so each would run the other's jobs.
+**Testing tip:** a second backend for experiments must use its own database (e.g. `MONGODB_URI=mongodb://localhost:27017/leadflow_sandbox PORT=5056 npm start`; not `leadflow_test`, which `npm test` wipes). Two backends on the same database share one job queue, so each would run the other's jobs.
 
 Known limits:
 - If the app crashes right after sending an email but before saving that it was sent, the retry sends it again.
@@ -441,9 +457,17 @@ Known limits:
 
 ## Testing
 
+### Automated tests
+
+```bash
+cd backend && npm test
+```
+
+Checks that companies can't see or change each other's leads, jobs and stats through any route. Uses its own database (`leadflow_test`, wiped each run; override with `TEST_MONGODB_URI`, whose name must contain `test`).
+
 ### Test console (browser)
 
-The old API test console is at **http://localhost:5000/console/** (development only). Paste `API_KEY` into the key field at the top (it's remembered in that browser). It's a single HTML page (`backend/public/index.html`, plain JavaScript, no build step) for trying the API by hand:
+The old API test console is at **http://localhost:5000/console/** (development only). Paste your company's API key into the key field at the top (it's remembered in that browser). It's a single HTML page (`backend/public/index.html`, plain JavaScript, no build step) for trying the API by hand:
 - create leads ("Fill sample" generates a unique email and phone)
 - list, search, filter (including by AI label) and sort by AI score
 - open a lead to change its status, assignee, priority, budget and requirements
@@ -454,11 +478,11 @@ It's served only when `NODE_ENV` isn't `production`.
 
 ### Postman
 
-Import `postman/LeadFlow.postman_collection.json` and `postman/LeadFlow-Local.postman_environment.json`, select **LeadFlow Local**, set its `apiKey` value to your `API_KEY` (don't commit it), and run top to bottom. From the terminal:
+Import `postman/LeadFlow.postman_collection.json` and `postman/LeadFlow-Local.postman_environment.json`, select **LeadFlow Local**, set its `apiKey` value to your company's API key (don't commit it), and run top to bottom. From the terminal:
 
 ```bash
 postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadFlow-Local.postman_environment.json \
-  --env-var "apiKey=$(grep ^API_KEY= backend/.env | cut -d= -f2-)"
+  --env-var "apiKey=<your company's API key>"
 ```
 
 ## Startup and shutdown
@@ -469,7 +493,10 @@ postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadF
 
 ## Troubleshooting
 
-- **`401 UNAUTHORIZED`:** not logged in, or missing/wrong `X-API-Key`. In the test console, paste `API_KEY` into the key field.
+- **`401 UNAUTHORIZED`:** not logged in, or missing/wrong `X-API-Key`. In the test console, paste your company's API key into the key field.
+- **Lost the API key:** only its hash is stored, so it can't be shown again. A way to make a new one comes with the Settings page; until then, create it again with `create-company`.
+- **Website form gets `404 FORM_NOT_FOUND`:** the form key in the URL is wrong.
+- **Dashboard shows no leads after updating / startup warns "don't belong to a company yet":** run `npm run migrate:companies` once (demo: `npm run demo:reset`).
 - **`http://localhost:5000/` shows `NOT_FOUND`:** the dashboard isn't built. Run `cd dashboard && npm install && npm run build`, then restart the backend.
 - **Phone can't open `http://<laptop-ip>:5000/demo`:** both must be on the same Wi-Fi, and the laptop firewall must allow port 5000 (`sudo ufw allow 5000/tcp` on Ubuntu). Some guest/office networks block device-to-device traffic; use a phone hotspot instead.
 - **Demo: new leads stay "Not scored":** no OpenAI credits. Sample leads from `demo:reset` already have scores.
@@ -477,7 +504,6 @@ postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadF
 - **`403 FORBIDDEN` from the dashboard in development:** use `npm run dev` in `dashboard/` (its proxy sets the right Origin), not a different port.
 - **`429 RATE_LIMITED` while testing:** raise `LEAD_RATE_LIMIT_MAX` in `backend/.env`, or restart the backend (counts reset).
 - **Website form fails with a CORS error in the browser console:** add the site's exact origin (scheme + host + port, no path, e.g. `https://www.yoursite.com`) to `CORS_ORIGINS` and restart.
-- **Backend won't start: `Missing required environment variable: API_KEY`:** add `API_KEY` to `backend/.env`.
 - **`connect ECONNREFUSED 127.0.0.1:27017`:** MongoDB isn't running. `sudo systemctl start mongod`.
 - **`[server] cannot listen on port 5000: EADDRINUSE`:** another backend is still running. Find it with `ss -ltnp | grep 5000`.
 - **AI jobs failing with `OpenAI responded 429: You have no credits remaining`:** add credits at platform.openai.com → Billing, then press Retry on the FAILED jobs (or wait for the next automatic retry).

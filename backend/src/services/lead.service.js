@@ -6,14 +6,18 @@ import { createLeadEvents } from './automation.service.js';
 
 // Input to these functions has already been validated and normalized
 // by validators/lead.validator.js.
+//
+// Every function takes the caller's companyId first and every query filters by it, so a
+// company can only ever see or change its own leads. Another company's lead id gives 404,
+// exactly like an id that doesn't exist (so nobody can probe for other companies' ids).
 
-// Duplicate policy: a lead is a duplicate when another lead with the same email
-// OR the same phone was created within the last DUPLICATE_WINDOW_HOURS.
+// Duplicate policy: a lead is a duplicate when another lead of the same company with the
+// same email OR the same phone was created within the last DUPLICATE_WINDOW_HOURS.
 // Older matches are treated as a new inquiry. A window of 0 turns the check off.
 //
 // Known limit: two identical requests arriving at the same moment can both pass
 // the check. This guards against double submits and retries, not deliberate races.
-export async function findRecentDuplicate({ email, phone }) {
+export async function findRecentDuplicate(companyId, { email, phone }) {
   if (env.duplicateWindowHours <= 0) return null;
 
   const contactMatches = [];
@@ -23,14 +27,14 @@ export async function findRecentDuplicate({ email, phone }) {
 
   const since = new Date(Date.now() - env.duplicateWindowHours * 60 * 60 * 1000);
 
-  return Lead.findOne({ $or: contactMatches, createdAt: { $gte: since } })
+  return Lead.findOne({ companyId, $or: contactMatches, createdAt: { $gte: since } })
     .sort({ createdAt: -1 })
     .select('_id email phone createdAt')
     .lean();
 }
 
-export async function createLead(data) {
-  const duplicate = await findRecentDuplicate(data);
+export async function createLead(companyId, data) {
+  const duplicate = await findRecentDuplicate(companyId, data);
   if (duplicate) {
     throw new AppError(409, 'DUPLICATE_LEAD', 'A lead with the same email or phone was created recently', {
       existingLeadId: duplicate._id,
@@ -42,7 +46,7 @@ export async function createLead(data) {
   // Lead and outbox events are separate writes. MongoDB transactions would need a replica set,
   // so instead: if the events can't be saved, remove the lead (and any events already saved)
   // and fail the request. That way a saved lead always has its events, and the client can safely retry.
-  const lead = await Lead.create(data);
+  const lead = await Lead.create({ ...data, companyId });
   try {
     await createLeadEvents(lead);
   } catch (err) {
@@ -57,8 +61,8 @@ export async function createLead(data) {
   return lead;
 }
 
-export async function listLeads({ page, limit, status, priority, source, aiLabel, search, sort }) {
-  const filter = {};
+export async function listLeads(companyId, { page, limit, status, priority, source, aiLabel, search, sort }) {
+  const filter = { companyId };
   if (status) filter.status = status;
   if (aiLabel) filter['aiScore.label'] = aiLabel;
   if (priority) filter.priority = priority;
@@ -85,14 +89,14 @@ export async function listLeads({ page, limit, status, priority, source, aiLabel
   };
 }
 
-export async function getLeadById(id) {
-  const lead = await Lead.findById(id).lean();
+export async function getLeadById(companyId, id) {
+  const lead = await Lead.findOne({ _id: id, companyId }).lean();
   if (!lead) throw new AppError(404, 'NOT_FOUND', 'Lead not found');
   return lead;
 }
 
 // PATCH /api/leads/:id. `by` = name of the user making the change (for the activity log).
-export async function updateLead(id, changes, by) {
+export async function updateLead(companyId, id, changes, by) {
   const update = { $set: { ...changes } };
   const activity = [];
 
@@ -101,17 +105,17 @@ export async function updateLead(id, changes, by) {
   }
   if (changes.lastContactedAt) {
     // firstContactedAt is only set once: see setFirstContactedAt below.
-    await setFirstContactedAt(id, changes.lastContactedAt);
+    await setFirstContactedAt(companyId, id, changes.lastContactedAt);
   }
   if (activity.length) update.$push = { activity: { $each: activity } };
 
-  return saveLeadUpdate(id, update);
+  return saveLeadUpdate(companyId, id, update);
 }
 
-export async function updateLeadStatus(id, status, by) {
-  const lead = await getLeadById(id);
+export async function updateLeadStatus(companyId, id, status, by) {
+  const lead = await getLeadById(companyId, id);
   if (lead.status === status) return lead;
-  return saveLeadUpdate(id, {
+  return saveLeadUpdate(companyId, id, {
     $set: { status },
     $push: { activity: { type: 'STATUS_CHANGED', text: `${lead.status} -> ${status}`, by, at: new Date() } },
   });
@@ -119,8 +123,8 @@ export async function updateLeadStatus(id, status, by) {
 
 // "I just called / messaged / emailed this lead." Stops automatic follow-ups (they skip
 // leads with lastContactedAt) and moves a NEW lead to CONTACTED.
-export async function contactLead(id, { channel, note }, by) {
-  const lead = await getLeadById(id);
+export async function contactLead(companyId, id, { channel, note }, by) {
+  const lead = await getLeadById(companyId, id);
   const now = new Date();
   const activity = [{ type: 'CONTACTED', channel, text: note, by, at: now }];
   const set = { lastContactedAt: now };
@@ -128,20 +132,20 @@ export async function contactLead(id, { channel, note }, by) {
     set.status = 'CONTACTED';
     activity.push({ type: 'STATUS_CHANGED', text: 'NEW -> CONTACTED', by, at: now });
   }
-  await setFirstContactedAt(id, now);
-  return saveLeadUpdate(id, { $set: set, $push: { activity: { $each: activity } } });
+  await setFirstContactedAt(companyId, id, now);
+  return saveLeadUpdate(companyId, id, { $set: set, $push: { activity: { $each: activity } } });
 }
 
-export async function addNote(id, text, by) {
-  return saveLeadUpdate(id, { $push: { activity: { type: 'NOTE', text, by, at: new Date() } } });
+export async function addNote(companyId, id, text, by) {
+  return saveLeadUpdate(companyId, id, { $push: { activity: { type: 'NOTE', text, by, at: new Date() } } });
 }
 
-async function setFirstContactedAt(id, at) {
-  await Lead.updateOne({ _id: id, firstContactedAt: { $exists: false } }, { $set: { firstContactedAt: at } });
+async function setFirstContactedAt(companyId, id, at) {
+  await Lead.updateOne({ _id: id, companyId, firstContactedAt: { $exists: false } }, { $set: { firstContactedAt: at } });
 }
 
-async function saveLeadUpdate(id, update) {
-  const lead = await Lead.findByIdAndUpdate(id, update, {
+async function saveLeadUpdate(companyId, id, update) {
+  const lead = await Lead.findOneAndUpdate({ _id: id, companyId }, update, {
     returnDocument: 'after',
     runValidators: true,
   }).lean();

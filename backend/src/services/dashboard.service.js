@@ -1,6 +1,6 @@
 import { Lead } from '../models/Lead.js';
 
-// Data for the dashboard's home screen and stats. Plain queries + plain JavaScript on
+// Data for the dashboard's home screen and stats, always for one company. Plain queries + plain JavaScript on
 // purpose: easy to follow, and fast enough for a small business's lead volume.
 
 const LIST_LIMIT = 50;
@@ -10,10 +10,11 @@ const OPEN = { status: { $nin: ['CONVERTED', 'LOST'] } };
 const CARD_FIELDS = 'name email phone source status priority requirements budget aiScore repliedAt createdAt lastContactedAt followUps.sentAt';
 
 // "Who should I talk to right now?", most urgent group first.
-export async function getAttention() {
+export async function getAttention(companyId) {
   const [replied, hot, waiting] = await Promise.all([
     // 1. Replied to a follow-up and nobody has got back to them since.
     Lead.find({
+      companyId,
       ...OPEN,
       repliedAt: { $exists: true },
       $or: [{ lastContactedAt: { $exists: false } }, { $expr: { $lt: ['$lastContactedAt', '$repliedAt'] } }],
@@ -24,7 +25,7 @@ export async function getAttention() {
       .lean(),
 
     // 2. HOT leads nobody has contacted yet.
-    Lead.find({ status: 'NEW', lastContactedAt: { $exists: false }, repliedAt: { $exists: false }, 'aiScore.label': 'HOT' })
+    Lead.find({ companyId, status: 'NEW', lastContactedAt: { $exists: false }, repliedAt: { $exists: false }, 'aiScore.label': 'HOT' })
       .sort({ 'aiScore.score': -1, createdAt: 1 })
       .limit(LIST_LIMIT)
       .select(CARD_FIELDS)
@@ -32,6 +33,7 @@ export async function getAttention() {
 
     // 3. Every other new lead still waiting for a first contact. Oldest waiting first.
     Lead.find({
+      companyId,
       status: 'NEW',
       lastContactedAt: { $exists: false },
       repliedAt: { $exists: false },
@@ -47,9 +49,9 @@ export async function getAttention() {
 }
 
 // Numbers for the last `days` days (leads created in that window).
-export async function getStats(days) {
+export async function getStats(companyId, days) {
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-  const leads = await Lead.find({ createdAt: { $gte: since } })
+  const leads = await Lead.find({ companyId, createdAt: { $gte: since } })
     .select('source status aiScore.label createdAt firstContactedAt repliedAt followUps.sentAt')
     .lean();
 

@@ -7,8 +7,9 @@
 <title>{{BUSINESS_NAME}}: find your next home</title>
 <!--
   LeadFlow demo: the CUSTOMER's side. A sample business website with an enquiry form.
-  It sends the enquiry to the public POST /api/leads, exactly like a real website would
-  (see "Connecting a website form" in the README). Served at /demo in demo mode only.
+  It sends the enquiry to the company's public form endpoint, POST /api/forms/<formKey>/leads,
+  exactly like a real website would (see "Connecting a website form" in the README).
+  Served at /demo in demo mode only; the server fills in the name and form key.
   Link variants for different channels: /demo?source=instagram, ?source=facebook, ...
 -->
 <style>
@@ -212,7 +213,7 @@
     button.disabled = true;
     button.textContent = 'Sending…';
     try {
-      const res = await fetch('/api/leads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(lead) });
+      const res = await fetch('/api/forms/{{FORM_KEY}}/leads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(lead) });
       // 409 = we already have this enquiry: from the customer's point of view, that's a success too.
       if (res.status === 201 || res.status === 409) {
         document.getElementById('thanks-name').textContent = name.split(' ')[0];

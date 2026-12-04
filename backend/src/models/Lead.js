@@ -22,6 +22,8 @@ export const PHONE_REGEX = /^\+[1-9]\d{7,14}$/;
 
 const leadSchema = new mongoose.Schema(
   {
+    // The business this lead belongs to. Every lead query filters by it (see models/Company.js).
+    companyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required: true },
     name: { type: String, required: true, trim: true },
     // Stored lowercased and trimmed so duplicate checks compare like with like.
     email: { type: String, trim: true, lowercase: true },
@@ -88,23 +90,27 @@ const leadSchema = new mongoose.Schema(
   },
 );
 
-// Duplicate detection: "same email/phone created recently".
-leadSchema.index({ email: 1, createdAt: -1 });
-leadSchema.index({ phone: 1, createdAt: -1 });
+// Every index used by the dashboard starts with companyId: each company only ever reads its own leads.
+
+// Duplicate detection: "same email/phone created recently" (within one company).
+leadSchema.index({ companyId: 1, email: 1, createdAt: -1 });
+leadSchema.index({ companyId: 1, phone: 1, createdAt: -1 });
 
 // Listing: filter by one field, newest first.
-leadSchema.index({ createdAt: -1 });
-leadSchema.index({ status: 1, createdAt: -1 });
-leadSchema.index({ priority: 1, createdAt: -1 });
-leadSchema.index({ source: 1, createdAt: -1 });
-// Unsubscribe link lookup; reply matching by Message-ID.
+leadSchema.index({ companyId: 1, createdAt: -1 });
+leadSchema.index({ companyId: 1, status: 1, createdAt: -1 });
+leadSchema.index({ companyId: 1, priority: 1, createdAt: -1 });
+leadSchema.index({ companyId: 1, source: 1, createdAt: -1 });
+// Dashboard "needs attention" lists.
+leadSchema.index({ companyId: 1, status: 1, lastContactedAt: 1, 'aiScore.score': -1 });
+leadSchema.index({ companyId: 1, repliedAt: -1 });
+// "Hottest leads first".
+leadSchema.index({ companyId: 1, 'aiScore.score': -1, createdAt: -1 });
+
+// Global on purpose: an unsubscribe link or a reply's Message-ID identifies one lead by itself.
 leadSchema.index({ unsubscribeToken: 1 }, { unique: true, sparse: true });
 leadSchema.index({ 'followUps.messageId': 1 });
-// Dashboard "needs attention" lists.
-leadSchema.index({ status: 1, lastContactedAt: 1, 'aiScore.score': -1 });
-leadSchema.index({ repliedAt: -1 });
-
-// "Hottest leads first".
-leadSchema.index({ 'aiScore.score': -1, createdAt: -1 });
+// Reply detection fallback: match the sender's address.
+leadSchema.index({ email: 1, createdAt: -1 });
 
 export const Lead = mongoose.model('Lead', leadSchema);

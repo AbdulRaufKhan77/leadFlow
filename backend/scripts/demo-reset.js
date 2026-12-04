@@ -1,5 +1,6 @@
 // Resets the DEMO database: deletes all demo leads and jobs, then adds realistic sample
-// leads so the dashboard never starts empty. Creates a demo login if there is none.
+// leads so the dashboard never starts empty. Creates the demo company ("Demo Realty", from
+// BUSINESS_NAME) and a demo login if they don't exist yet.
 //
 //   npm run demo:reset
 //
@@ -11,7 +12,9 @@ import { connectDatabase, disconnectDatabase } from '../src/config/database.js';
 import { Lead } from '../src/models/Lead.js';
 import { AutomationEvent } from '../src/models/AutomationEvent.js';
 import { User } from '../src/models/User.js';
+import { Company } from '../src/models/Company.js';
 import { createUser } from '../src/services/auth.service.js';
+import { createCompany } from '../src/services/company.service.js';
 
 const dbName = new URL(env.mongodbUri).pathname.slice(1);
 if (!env.demoMode || !dbName.includes('demo')) {
@@ -54,10 +57,18 @@ try {
   const events = await AutomationEvent.deleteMany({});
   console.log(`Deleted ${leads.deletedCount} demo leads and ${events.deletedCount} jobs from "${dbName}".`);
 
+  // One demo company, kept between resets (the /demo page uses its form key).
+  let company = await Company.findOne().sort({ createdAt: 1 }).lean();
+  if (!company) {
+    company = (await createCompany({ name: env.businessName })).company;
+    console.log(`Created demo company "${company.name}".`);
+  }
+
   const docs = SAMPLES.map(([name, source, type, requirements, budget, score, hoursAgo, story = {}], i) => {
     const first = name.split(' ')[0];
     const email = `${name.toLowerCase().replace(' ', '.')}@example.com`;
     const lead = {
+      companyId: company._id,
       name,
       email,
       phone: `+97150${String(1000000 + i * 104729).slice(0, 7)}`,
@@ -91,16 +102,23 @@ try {
     return lead;
   });
 
+  // Bring the indexes up to date (older demo databases had indexes without companyId).
+  await Promise.all([Lead.syncIndexes(), AutomationEvent.syncIndexes(), User.syncIndexes()]);
+
   // insertMany with timestamps off, so the backdated createdAt values are kept.
   await Lead.insertMany(docs, { timestamps: false });
   console.log(`Added ${docs.length} sample leads.`);
 
+  // Older demo databases had no companies: attach every existing login to the demo company.
+  const attached = await User.updateMany({ companyId: { $exists: false } }, { $set: { companyId: company._id } });
+  if (attached.modifiedCount) console.log(`Attached ${attached.modifiedCount} existing login(s) to "${company.name}".`);
+
   if (!(await User.exists({ email: DEMO_EMAIL }))) {
     const password = process.env.DEMO_PASSWORD || randomBytes(9).toString('base64url');
-    await createUser({ email: DEMO_EMAIL, name: 'Demo Advisor', role: 'owner', password });
+    await createUser({ companyId: company._id, email: DEMO_EMAIL, name: 'Demo Advisor', role: 'owner', password });
     console.log(`\nDemo login created:\n  email:    ${DEMO_EMAIL}\n  password: ${password}\n(Shown once. Set DEMO_PASSWORD to choose it.)`);
   } else {
-    console.log(`Demo login ${DEMO_EMAIL} already exists (unchanged).`);
+    console.log(`Demo login ${DEMO_EMAIL} already exists (password unchanged).`);
   }
 
   console.log(`\nStart the demo with: npm run demo`);
