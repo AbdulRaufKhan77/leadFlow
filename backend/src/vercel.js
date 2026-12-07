@@ -17,15 +17,11 @@ let starting = null;
 
 function start() {
   starting ??= (async () => {
-    const [{ connectDatabase }, { createApp }, { drainDueEvents }, { ignoreQueryKeys }] = await Promise.all([
+    const [{ connectDatabase }, { createApp }, { drainDueEvents }] = await Promise.all([
       import('./config/database.js'),
       import('./app.js'),
       import('./services/automation.service.js'),
-      import('./middleware/validation.middleware.js'),
     ]);
-    // vercel.json rewrites /api/:path* to this function, and Vercel adds the matched part to
-    // the query (?path=dashboard/stats). The API rejects unknown query keys, so ignore that one.
-    ignoreQueryKeys(['path']);
     await connectDatabase();
     return { app: createApp(), drainDueEvents };
   })().catch((err) => {

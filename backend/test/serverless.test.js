@@ -35,7 +35,10 @@ before(async () => {
   // Like Vercel: its helpers put their own parsed copy of the query (with the rewrite's
   // "path") on the request before our handler runs.
   server = createServer((req, res) => {
-    const query = Object.fromEntries(new URL(req.url, 'http://localhost').searchParams);
+    const query = {};
+    for (const [key, value] of new URL(req.url, 'http://localhost').searchParams) {
+      query[key] = key in query ? [query[key]].flat().concat(value) : value; // repeated key -> list
+    }
     Object.defineProperty(req, 'query', { configurable: true, enumerable: true, get: () => query });
     return handler(req, res);
   }).listen(0);
@@ -115,7 +118,13 @@ test('the "path" query Vercel adds when rewriting /api/* is ignored', async () =
     const res = await fetch(`${base}${url}`, { headers: { 'X-API-Key': apiKey } });
     assert.equal(res.status, 200, `${url}: ${await res.clone().text()}`);
   }
-  // Other unknown keys are still rejected.
-  const bad = await fetch(`${base}/api/leads?colour=red`, { headers: { 'X-API-Key': apiKey } });
-  assert.equal(bad.status, 400);
+  // Vercel may also split a multi-part path into a list: ?path=dashboard&path=stats
+  const split = await fetch(`${base}/api/dashboard/stats?days=7&path=dashboard&path=stats`, { headers: { 'X-API-Key': apiKey } });
+  assert.equal(split.status, 200, await split.clone().text());
+
+  // Other unknown keys, and a "path" that isn't the request's own path, are still rejected.
+  for (const url of ['/api/leads?colour=red', '/api/leads?path=something-else']) {
+    const bad = await fetch(`${base}${url}`, { headers: { 'X-API-Key': apiKey } });
+    assert.equal(bad.status, 400, url);
+  }
 });
