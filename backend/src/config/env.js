@@ -38,6 +38,10 @@ export const env = {
   // Outbox dispatcher: runs background jobs (emails, AI) with retries.
   outboxPollIntervalMs: Number(process.env.OUTBOX_POLL_INTERVAL_MS) || 5000,
   outboxMaxAttempts: Number(process.env.OUTBOX_MAX_ATTEMPTS) || 8,
+  // Serverless hosting (Vercel): there's no background timer, so a scheduler calls
+  // GET /api/cron/tick with "Authorization: Bearer <CRON_SECRET>" every minute.
+  // Empty = that URL is off (normal servers run the jobs themselves).
+  cronSecret: process.env.CRON_SECRET || '',
 
   // AI scoring + follow-up writing. Empty key = AI off (no score/follow-up jobs are created).
   openaiApiKey: process.env.OPENAI_API_KEY || '',

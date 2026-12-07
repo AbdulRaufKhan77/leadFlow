@@ -45,6 +45,13 @@ function scheduleNextRun(delay) {
   }, delay);
 }
 
+// One check, for serverless hosting (routes/cron.routes.js). Returns false when reply detection is off.
+export async function checkInboxOnce() {
+  if (!env.imapHost) return false;
+  await checkInbox();
+  return true;
+}
+
 // One short connection per check: simple, and nothing to keep alive or reconnect.
 async function checkInbox() {
   const client = new ImapFlow({

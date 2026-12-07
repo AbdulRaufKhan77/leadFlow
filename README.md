@@ -30,6 +30,10 @@ leadflow-automation/
 │   └── .env.example
 ├── dashboard/            Sales dashboard (React + Vite), served by the backend at /
 ├── postman/              Postman collection + local environment
+├── api/index.js          Vercel serverless function (the whole backend, see DEPLOY.md)
+├── vercel.json           Vercel build, routes and daily cron
+├── DEPLOY.md             How to put LeadFlow online (Vercel + MongoDB Atlas)
+├── TESTING.md            Step-by-step manual test in demo mode
 └── README.md
 ```
 
@@ -337,7 +341,11 @@ Known limits:
 
 ## Background jobs
 
-Creating a lead saves the lead **and** its jobs in the `automationevents` collection, then returns. A dispatcher in the same process runs due jobs every `OUTBOX_POLL_INTERVAL_MS`:
+Creating a lead saves the lead **and** its jobs in the `automationevents` collection, then returns. A dispatcher in the same process runs due jobs every `OUTBOX_POLL_INTERVAL_MS`.
+
+**On Vercel** there is no process running between requests, so `backend/src/vercel.js` runs due jobs right after every change (after the response is sent), and a scheduler calls `GET /api/cron/tick` (header `Authorization: Bearer <CRON_SECRET>`) every minute to run follow-ups that came due and check the inbox. Jobs are claimed atomically, so overlapping runs never handle a job twice. See [DEPLOY.md](DEPLOY.md).
+
+
 
 ```
 job PENDING → run handler → success → DELIVERED (with a short result note, e.g. "score 85 (HOT)")
@@ -439,6 +447,7 @@ These are for the whole server. Each company's own settings (name, description, 
 | `DUPLICATE_WINDOW_HOURS` | `24` | `0` = no duplicate check |
 | `OUTBOX_POLL_INTERVAL_MS` | `5000` | How often due jobs are picked up |
 | `OUTBOX_MAX_ATTEMPTS` | `8` | Then FAILED |
+| `CRON_SECRET` | (empty = off) | Serverless hosting only (Vercel): turns on `GET /api/cron/tick`, which needs `Authorization: Bearer <CRON_SECRET>`. See [DEPLOY.md](DEPLOY.md) |
 | `OPENAI_API_KEY` | (empty) | Empty = AI off: no score or follow-up jobs are created |
 | `OPENAI_MODEL` | `gpt-5.4-mini` | Any chat model that supports JSON schema output |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Only change it to point at a fake or compatible server for testing |
@@ -496,6 +505,10 @@ Import `postman/LeadFlow.postman_collection.json` and `postman/LeadFlow-Local.po
 postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadFlow-Local.postman_environment.json \
   --env-var "apiKey=<your company's API key>"
 ```
+
+## Putting it online
+
+See **[DEPLOY.md](DEPLOY.md)**: Vercel (dashboard and backend), MongoDB Atlas, Gmail or Brevo for email, and cron-job.org for the background jobs. On a normal server (Render, Railway, a VPS), run `npm start` in `backend` instead.
 
 ## Startup and shutdown
 

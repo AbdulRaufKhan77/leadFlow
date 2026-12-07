@@ -1,0 +1,9 @@
+{
+  "name": "leadflow",
+  "private": true,
+  "description": "Repo root: only used by Vercel (api/index.js is ESM). Backend and dashboard have their own package.json.",
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  }
+}

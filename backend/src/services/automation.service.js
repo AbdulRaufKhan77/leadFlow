@@ -257,13 +257,31 @@ function scheduleNextRun(delay) {
   }, delay);
 }
 
-// Runs up to BATCH_SIZE due jobs. Also called directly by the tests (without the timer).
+// Runs up to BATCH_SIZE due jobs and returns how many it ran. Also called directly by the
+// tests (without the timer).
 export async function dispatchDueEvents() {
-  for (let i = 0; i < BATCH_SIZE && !stopping; i++) {
+  let handled = 0;
+  while (handled < BATCH_SIZE && !stopping) {
     const event = await claimNextDueEvent();
-    if (!event) return;
+    if (!event) break;
     await runHandler(event);
+    handled++;
   }
+  return handled;
+}
+
+// Serverless hosting (Vercel) has no timer running in the background. Instead, a scheduled
+// request (routes/cron.routes.js) and every change (src/vercel.js) call this: it runs due jobs
+// until none are left or the time budget is used up, and returns how many it ran.
+export async function drainDueEvents(budgetMs) {
+  const deadline = Date.now() + budgetMs;
+  let total = 0;
+  while (Date.now() < deadline && !stopping) {
+    const handled = await dispatchDueEvents();
+    total += handled;
+    if (handled < BATCH_SIZE) break; // nothing more is due right now
+  }
+  return total;
 }
 
 // Atomically marks one due event as PROCESSING, so two API instances never handle the same

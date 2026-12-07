@@ -13,6 +13,7 @@ import unsubscribeRoutes from './routes/unsubscribe.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import settingsRoutes from './routes/settings.routes.js';
+import cronRoutes from './routes/cron.routes.js';
 import { demoApiRoutes, demoPageRoutes } from './routes/demo.routes.js';
 
 // Built dashboard (cd dashboard && npm run build). Served at / when it exists.
@@ -41,6 +42,7 @@ export function createApp() {
   app.use('/api/leads', leadRoutes); // logged-in user or the company's API key
   app.use('/api/automation-events', automationRoutes); // logged-in user or the company's API key
   app.use('/api/unsubscribe', unsubscribeRoutes); // public, link in follow-up emails
+  app.use('/api/cron', cronRoutes); // serverless hosting only: background work (needs CRON_SECRET)
 
   // Demo mode only: the customer page and the demo helpers.
   if (env.demoMode) {

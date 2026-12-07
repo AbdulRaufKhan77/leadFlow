@@ -1,0 +1,98 @@
+// Serverless (Vercel) entry point: src/vercel.js and GET /api/cron/tick.
+//
+//   npm test
+//
+// Uses its own database (leadflow_test_serverless, wiped at the start). Never your real data.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+
+process.env.DEMO_MODE = 'true';
+process.env.DEMO_MONGODB_URI = 'mongodb://localhost:27017/leadflow_test_serverless';
+process.env.OPENAI_API_KEY = ''; // AI off: only "new lead" alert jobs, no OpenAI calls
+process.env.SMTP_HOST = '';
+process.env.IMAP_HOST = '';
+process.env.CRON_SECRET = 'test-cron-secret';
+process.env.LEAD_RATE_LIMIT_MAX = '1000';
+
+const { env } = await import('../src/config/env.js');
+const dbName = new URL(env.mongodbUri).pathname.slice(1);
+if (!dbName.includes('test')) throw new Error(`Refusing to run tests on "${dbName}"`);
+
+const { default: handler } = await import('../src/vercel.js');
+const { disconnectDatabase } = await import('../src/config/database.js');
+const { createCompany } = await import('../src/services/company.service.js');
+const leadService = await import('../src/services/lead.service.js');
+const { AutomationEvent } = await import('../src/models/AutomationEvent.js');
+const { Company } = await import('../src/models/Company.js');
+
+let server;
+let base;
+let company;
+
+before(async () => {
+  server = createServer(handler).listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = `http://localhost:${server.address().port}`;
+
+  // The first request opens the database connection (like a cold start on Vercel).
+  assert.equal((await fetch(`${base}/api/health`)).status, 200);
+  await Company.db.dropDatabase();
+  ({ company } = await createCompany({ name: 'Serverless Homes', salesEmails: ['sales@serverless.test'] }));
+});
+
+after(async () => {
+  server?.close();
+  await Company.db.dropDatabase();
+  await disconnectDatabase();
+});
+
+const tick = (authorization) => fetch(`${base}/api/cron/tick`, { headers: authorization ? { Authorization: authorization } : {} });
+
+async function waitForDelivered(leadId, ms = 5000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const event = await AutomationEvent.findOne({ 'data.leadId': String(leadId), eventType: 'lead.notify_sales' }).lean();
+    if (event?.status === 'DELIVERED') return event;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail('the new-lead alert job did not run');
+}
+
+test('cron tick needs the secret', async () => {
+  assert.equal((await tick()).status, 401);
+  assert.equal((await tick('Bearer wrong')).status, 401);
+  assert.equal((await tick('test-cron-secret')).status, 401); // "Bearer " is required
+
+  const res = await tick('Bearer test-cron-secret');
+  assert.equal(res.status, 200);
+  assert.deepEqual(Object.keys((await res.json()).data).sort(), ['inbox', 'jobsRun']);
+});
+
+test('after a new lead, its jobs run straight away (no tick needed)', async () => {
+  const res = await fetch(`${base}/api/forms/${company.formKey}/leads`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Fast Fiona', email: 'fiona@example.com', source: 'WEBSITE' }),
+  });
+  assert.equal(res.status, 201);
+  const event = await waitForDelivered((await res.json()).data.id);
+  assert.match(event.result, /emailed sales@serverless\.test/);
+});
+
+test('the tick runs jobs that are waiting', async () => {
+  // Created without a request, so nothing runs it until the tick.
+  const lead = await leadService.createLead(company._id, { name: 'Waiting Walid', phone: '+971504444444', source: 'MANUAL' });
+  const pending = await AutomationEvent.findOne({ 'data.leadId': String(lead._id) }).lean();
+  assert.equal(pending.status, 'PENDING');
+
+  const res = await tick('Bearer test-cron-secret');
+  assert.equal(res.status, 200);
+  assert.ok((await res.json()).data.jobsRun >= 1);
+  await waitForDelivered(lead._id, 1000);
+});
+
+test('the dashboard and API still work through the Vercel handler', async () => {
+  assert.equal((await fetch(`${base}/api/leads`)).status, 401);
+  assert.equal((await fetch(`${base}/demo`)).status, 200);
+});

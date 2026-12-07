@@ -21,3 +21,6 @@ coverage/
 
 # Dashboard build output (cd dashboard && npm run build)
 dist/
+
+# Vercel CLI (vercel link / vercel pull)
+.vercel/
