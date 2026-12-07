@@ -68,7 +68,10 @@ export default async function handler(req, res) {
 // vercel.json rewrites /api/:path* to this function, and Vercel adds the matched part to the
 // query: /api/dashboard/stats?days=7 arrives as ...?days=7&path=dashboard%2Fstats. The API
 // rejects unknown query fields, so remove it again (only when it is exactly that added value).
+// Vercel also puts its own parsed copy on req.query, which would hide Express's own parsing
+// of req.url, so that copy is dropped and Express reads the cleaned URL.
 export function removeRewriteParam(req) {
+  if (Object.hasOwn(req, 'query')) delete req.query;
   if (!req.url.includes('path=')) return;
   const url = new URL(req.url, 'http://localhost');
   const added = decodeURIComponent(url.pathname.replace(/^\/api\/?/, ''));

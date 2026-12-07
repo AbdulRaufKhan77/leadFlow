@@ -32,7 +32,13 @@ let company;
 let apiKey;
 
 before(async () => {
-  server = createServer(handler).listen(0);
+  // Like Vercel: its helpers put their own parsed copy of the query (with the rewrite's
+  // "path") on the request before our handler runs.
+  server = createServer((req, res) => {
+    const query = Object.fromEntries(new URL(req.url, 'http://localhost').searchParams);
+    Object.defineProperty(req, 'query', { configurable: true, enumerable: true, get: () => query });
+    return handler(req, res);
+  }).listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   base = `http://localhost:${server.address().port}`;
 
@@ -109,7 +115,9 @@ test('the "path" query Vercel adds when rewriting /api/* is removed again', asyn
   assert.equal(fix('/api/leads?status=NEW'), '/api/leads?status=NEW');
   assert.equal(fix('/api/leads?path=something-else'), '/api/leads?path=something-else'); // not ours: left alone
 
-  // End to end: a query-validated route accepts the request.
-  const res = await fetch(`${base}/api/dashboard/stats?days=7&path=dashboard%2Fstats`, { headers: { 'X-API-Key': apiKey } });
-  assert.equal(res.status, 200, await res.clone().text());
+  // End to end, with Vercel's own copy of the query on the request: query-validated routes work.
+  for (const url of ['/api/dashboard/stats?days=7&path=dashboard%2Fstats', '/api/leads?page=1&limit=20&path=leads']) {
+    const res = await fetch(`${base}${url}`, { headers: { 'X-API-Key': apiKey } });
+    assert.equal(res.status, 200, `${url}: ${await res.clone().text()}`);
+  }
 });
