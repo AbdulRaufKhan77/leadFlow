@@ -29,10 +29,11 @@ const scoreResult = z.object({
   reason: z.string().min(1).max(500),
 });
 
-export async function scoreLead(lead) {
+// company: its name and description tell the AI what the business sells.
+export async function scoreLead(lead, company) {
   const system = [
-    `You qualify sales leads for ${env.businessName}.`,
-    env.businessDescription,
+    `You qualify sales leads for ${company.name}.`,
+    company.description,
     'Score how likely this lead is to become a paying customer, from 0 (very unlikely) to 100 (ready to buy).',
     'Consider: is a budget given and realistic for the request; how specific the requirements are;',
     'urgency or timeline; how strong the lead source usually is; whether they left both email and phone.',
@@ -80,14 +81,14 @@ const followUpResult = z.object({
 });
 
 // number = 1 for the first follow-up, 2 for the second, ...
-export async function writeFollowUpEmail(lead, number) {
+export async function writeFollowUpEmail(lead, number, company) {
   const system = [
-    `You write short follow-up emails for ${env.businessName}.`,
-    env.businessDescription,
+    `You write short follow-up emails for ${company.name}.`,
+    company.description,
     'The lead contacted us but nobody has replied yet. Write a friendly, personal email in plain text (no markdown, no HTML).',
     'Greet them by first name, mention what they asked for, and end with one simple question or an offer of a quick call.',
     'Under 120 words. Do not invent prices, availability, discounts or facts not in the data.',
-    'Do not use placeholders like [Name] or [Phone]. Sign off as "The ' + env.businessName + ' team".',
+    'Do not use placeholders like [Name] or [Phone]. Sign off as "The ' + company.name + ' team".',
     number > 1
       ? `This is follow-up number ${number}: the earlier email got no reply, so keep it shorter and low-pressure.`
       : 'This is the first follow-up.',

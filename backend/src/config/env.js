@@ -43,12 +43,13 @@ export const env = {
   openaiApiKey: process.env.OPENAI_API_KEY || '',
   openaiModel: process.env.OPENAI_MODEL || 'gpt-5.4-mini',
   openaiBaseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''),
-  // Used in the AI prompts and in the follow-up email.
+  // Starting values for a company's settings, used by `npm run migrate:companies` (your first
+  // company) and `npm run demo:reset` (the demo company). After that, each company changes its
+  // own on the dashboard's Settings page; these are not read while the server runs.
   businessName: process.env.BUSINESS_NAME || 'LeadFlow',
   businessDescription: process.env.BUSINESS_DESCRIPTION || '',
 
-  // Auto follow-ups: minutes after lead creation, e.g. "1440,4320" = after 1 day and after 3 days.
-  // Empty = no follow-ups.
+  // Follow-ups: minutes after lead creation, e.g. "1440,4320" = after 1 day and after 3 days.
   // Demo mode: after 1 and 3 minutes, so the audience sees it happen.
   followUpDelaysMinutes: demoMode
     ? parseNumberList(process.env.DEMO_FOLLOW_UP_DELAYS_MINUTES ?? '1,3')
@@ -75,7 +76,7 @@ export const env = {
   imapUser: process.env.IMAP_USER || process.env.SMTP_USER || '',
   imapPass: process.env.IMAP_PASS || process.env.SMTP_PASS || '',
   imapPollIntervalMs: demoMode ? 15_000 : Number(process.env.IMAP_POLL_INTERVAL_MS) || 60_000,
-  // Receives the "new lead" notification.
+  // Gets the "new lead" and "replied" emails (starting value, see businessName above).
   salesEmail: process.env.SALES_EMAIL || 'sales@leadflow.local',
 };
 

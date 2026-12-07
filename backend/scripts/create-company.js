@@ -28,7 +28,8 @@ try {
   if (await User.exists({ email: email.trim().toLowerCase() })) {
     throw new Error(`A user with email ${email} already exists`);
   }
-  const { company, apiKey } = await createCompany({ name: companyName });
+  // New-lead alerts go to the owner until they change it in Settings.
+  const { company, apiKey } = await createCompany({ name: companyName, salesEmails: [email.trim().toLowerCase()] });
   try {
     await createUser({ companyId: company._id, email, name, role: 'owner', password });
   } catch (err) {

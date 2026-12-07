@@ -29,8 +29,8 @@ async function start() {
     console.log(`[server] listening on http://localhost:${env.port} (${env.nodeEnv})`);
     if (env.demoMode) {
       console.log(
-        `[demo] DEMO MODE: database "${new URL(env.mongodbUri).pathname.slice(1)}", ` +
-          `follow-ups after ${env.followUpDelaysMinutes.join(' and ')} min. ` +
+        `[demo] DEMO MODE: database "${new URL(env.mongodbUri).pathname.slice(1)}" ` +
+          `(demo:reset sets follow-ups to ${env.followUpDelaysMinutes.join(' and ')} min). ` +
           `Customer page: http://localhost:${env.port}/demo  Dashboard: http://localhost:${env.port}/`,
       );
     }

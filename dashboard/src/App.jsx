@@ -6,6 +6,7 @@ import HomePage from './pages/HomePage.jsx';
 import LeadsPage from './pages/LeadsPage.jsx';
 import LeadPage from './pages/LeadPage.jsx';
 import StatsPage from './pages/StatsPage.jsx';
+import SettingsPage from './pages/SettingsPage.jsx';
 
 export default function App() {
   const { user } = useAuth();
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="leads" element={<LeadsPage />} />
         <Route path="leads/:id" element={<LeadPage />} />
         <Route path="stats" element={<StatsPage />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

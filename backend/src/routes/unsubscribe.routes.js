@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { env } from '../config/env.js';
 import { Lead } from '../models/Lead.js';
+import { Company } from '../models/Company.js';
 
 // Public unsubscribe link from follow-up emails: /api/unsubscribe/<token>
 //
@@ -15,13 +15,13 @@ const TOKEN = /^[A-Za-z0-9_-]{20,64}$/;
 router.get('/:token', async (req, res) => {
   const lead = await findLead(req.params.token);
   if (!lead) return page(res, 404, 'Link not valid', 'This unsubscribe link is not valid or has expired.');
-  if (lead.unsubscribedAt) return page(res, 200, 'Unsubscribed', `You won't get any more emails from ${env.businessName}.`);
+  if (lead.unsubscribedAt) return page(res, 200, 'Unsubscribed', `You won't get any more emails from ${lead.companyName}.`);
 
   page(
     res,
     200,
     'Unsubscribe',
-    `Stop receiving follow-up emails from ${env.businessName}?`,
+    `Stop receiving follow-up emails from ${lead.companyName}?`,
     `<form method="post"><button type="submit">Unsubscribe</button></form>`,
   );
 });
@@ -32,15 +32,19 @@ router.post('/:token', async (req, res) => {
 
   await Lead.updateOne({ _id: lead._id, unsubscribedAt: { $exists: false } }, { $set: { unsubscribedAt: new Date() } });
   console.log(`[unsubscribe] lead ${lead._id} unsubscribed`);
-  page(res, 200, 'Unsubscribed', `Done. You won't get any more emails from ${env.businessName}.`);
+  page(res, 200, 'Unsubscribed', `Done. You won't get any more emails from ${lead.companyName}.`);
 });
 
+// The lead behind the link, plus its company's name for the page text.
 async function findLead(token) {
   if (!TOKEN.test(token)) return null;
-  return Lead.findOne({ unsubscribeToken: token }).select('_id unsubscribedAt').lean();
+  const lead = await Lead.findOne({ unsubscribeToken: token }).select('_id companyId unsubscribedAt').lean();
+  if (!lead) return null;
+  const company = await Company.findById(lead.companyId).select('name').lean();
+  return { ...lead, companyName: company?.name ?? 'us' };
 }
 
-// Tiny self-contained page. Only fixed text and BUSINESS_NAME go in, escaped.
+// Tiny self-contained page. Only fixed text and the company name go in, escaped.
 function page(res, status, title, message, extra = '') {
   res.status(status).type('html').send(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

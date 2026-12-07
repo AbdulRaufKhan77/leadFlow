@@ -15,6 +15,7 @@ export default function Layout() {
           <NavLink to="/" end><span className="nav-icon" aria-hidden="true">🏠</span>Today</NavLink>
           <NavLink to="/leads"><span className="nav-icon" aria-hidden="true">👥</span>Leads</NavLink>
           <NavLink to="/stats"><span className="nav-icon" aria-hidden="true">📊</span>Stats</NavLink>
+          <NavLink to="/settings"><span className="nav-icon" aria-hidden="true">⚙️</span>Settings</NavLink>
         </nav>
         <div className="user">
           <span className="muted hide-mobile">{user.name} · {user.companyName}</span>

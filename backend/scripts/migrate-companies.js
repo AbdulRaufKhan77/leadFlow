@@ -8,7 +8,9 @@
 //                        API_KEY, it becomes this company's API key, so Postman keeps working.
 //   - one company     -> uses it
 //   - more than one   -> stops; nothing is changed
-// Then it updates the database indexes. Safe to run again: it only touches records without a company.
+// Companies without settings yet get them from backend/.env (BUSINESS_DESCRIPTION, SALES_EMAIL,
+// FOLLOW_UP_DELAYS_MINUTES). Then it updates the database indexes.
+// Safe to run again: it only touches records without a company, and companies without settings.
 import { connectDatabase, disconnectDatabase } from '../src/config/database.js';
 import { env } from '../src/config/env.js';
 import { Company } from '../src/models/Company.js';
@@ -18,6 +20,14 @@ import { User } from '../src/models/User.js';
 import { createCompany } from '../src/services/company.service.js';
 
 const NO_COMPANY = { companyId: { $exists: false } };
+
+// A company's first settings, from backend/.env. Changed later on the dashboard's Settings page.
+const startingSettings = {
+  description: env.businessDescription,
+  salesEmails: [env.salesEmail],
+  followUpsEnabled: true,
+  followUpDelaysMinutes: env.followUpDelaysMinutes,
+};
 
 await connectDatabase();
 try {
@@ -42,6 +52,15 @@ try {
     console.log(`Moved ${l.modifiedCount} leads, ${e.modifiedCount} jobs and ${u.modifiedCount} users into "${company.name}".`);
   }
 
+  // Settings came after companies: fill them in for companies created before that.
+  const filled = await Company.updateMany({ salesEmails: { $exists: false } }, { $set: startingSettings });
+  if (filled.modifiedCount) {
+    console.log(
+      `Settings for ${filled.modifiedCount} company(ies) from backend/.env: alerts to ${env.salesEmail}, ` +
+        `follow-ups after ${env.followUpDelaysMinutes.join(' and ')} min. Change them on the dashboard's Settings page.`,
+    );
+  }
+
   // Replace the old indexes with the new per-company ones (drops indexes the models no longer define).
   for (const model of [Company, Lead, AutomationEvent, User]) {
     const dropped = await model.syncIndexes();
@@ -64,7 +83,11 @@ async function pickOrCreateCompany() {
 
   const oldKey = process.env.API_KEY;
   const usable = oldKey && oldKey.length >= 16 && oldKey !== 'change-me';
-  const { company, apiKey } = await createCompany({ name: env.businessName, ...(usable && { apiKey: oldKey }) });
+  const { company, apiKey } = await createCompany({
+    name: env.businessName,
+    ...startingSettings,
+    ...(usable && { apiKey: oldKey }),
+  });
 
   console.log(`\nCreated company "${company.name}".`);
   console.log(`  Form key: ${company.formKey}`);

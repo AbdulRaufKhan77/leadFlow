@@ -8,6 +8,16 @@ const companySchema = new mongoose.Schema(
     // Public id for the company's website forms: POST /api/forms/<formKey>/leads.
     // Not a secret (it sits in the website's HTML). It only lets people submit leads.
     formKey: { type: String, required: true, unique: true },
+    // --- Settings (dashboard Settings page; only the owner can change them) ---
+    // What the business sells, in a sentence or two. Helps the AI score leads and write follow-ups.
+    description: { type: String, trim: true, default: '', maxlength: 1000 },
+    // Who gets the "new lead" and "<name> replied!" emails. Empty = nobody.
+    salesEmails: { type: [String], default: [] },
+    // Automatic follow-up emails to leads nobody has contacted yet (needs OPENAI_API_KEY).
+    followUpsEnabled: { type: Boolean, default: true },
+    // Minutes after the lead arrived, one per follow-up. Default: after 1 day and after 3 days.
+    followUpDelaysMinutes: { type: [Number], default: () => [1440, 4320] },
+
     // SHA-256 of the company's API key (X-API-Key header). The key itself is only shown once,
     // when it's created, so a database leak doesn't leak working keys.
     apiKeyHash: { type: String, unique: true, sparse: true },

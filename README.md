@@ -60,7 +60,7 @@ Open **http://localhost:5000/** and log in. `curl http://localhost:5000/api/heal
 
 Working on the dashboard itself? Keep the backend running and use `cd dashboard && npm run dev`: it opens http://localhost:5173 with instant reload and forwards `/api` to the backend.
 
-`create-company` prints the company's **form key** (for its website forms) and **API key** (for scripts and Postman, shown only once).
+`create-company` prints the company's **form key** (for its website forms) and **API key** (for scripts and Postman, shown only once). Everything else (business description, who gets alerts, follow-up timing, the website form code, a new API key) is on the dashboard's **Settings** page.
 
 `backend/.env` is gitignored. Never commit it.
 
@@ -83,7 +83,7 @@ npm run demo                                           # backend in demo mode on
 
 What demo mode changes:
 - Uses the `leadflow_demo` database (`DEMO_MONGODB_URI` to change it).
-- Follow-ups go out after **1 and 3 minutes** instead of days (`DEMO_FOLLOW_UP_DELAYS_MINUTES`).
+- Follow-ups go out after **1 and 3 minutes** instead of days (`DEMO_FOLLOW_UP_DELAYS_MINUTES`; `demo:reset` puts the demo company's settings back to these values).
 - The inbox is checked every 15 seconds (if reply detection is set up).
 - Serves the customer page at `/demo`, and shows a **Demo** badge plus a **Simulate customer reply** button on each lead (same effect as a real reply, for when no inbox is connected).
 
@@ -107,6 +107,7 @@ React 19 + Vite + React Router, plain JavaScript and plain CSS (no UI library). 
 | **Leads** (`/leads`) | All leads: search, filter by status and AI label, sort by newest or AI score. Filters are in the URL |
 | **Lead** (`/leads/:id`) | **Call / WhatsApp / Email** buttons open the app *and* record the contact (which stops follow-ups and moves a NEW lead to CONTACTED). Status, AI score and reason, follow-ups sent and the next one due, an on/off switch for follow-ups, notes, and the full history with who did what |
 | **Stats** (`/stats`) | New leads, typical response time, leads brought back by follow-ups, conversions, leads per day, AI labels, sources, statuses. 7 / 30 / 90 days |
+| **Settings** (`/settings`) | Business name and description (for the AI), who gets new-lead alerts, follow-ups on/off and when (up to 3), ready-to-paste website form code, a new API key. Everyone sees it; only the owner can change it |
 
 ```
 dashboard/src/
@@ -117,7 +118,7 @@ dashboard/src/
 ├── format.js           Dates, money, labels
 ├── styles.css          All styles (light + dark)
 ├── components/         Layout (top/bottom nav), LeadCard, Badges
-└── pages/              LoginPage, HomePage, LeadsPage, LeadPage, StatsPage
+└── pages/              LoginPage, HomePage, LeadsPage, LeadPage, StatsPage, SettingsPage
 ```
 
 ### Users and login
@@ -151,7 +152,7 @@ backend/src/
 │   └── database.js             Connects to, disconnects from and pings MongoDB
 ├── middleware/
 │   ├── logger.middleware.js    One log line per request: METHOD URL STATUS TIME
-│   ├── cors.middleware.js      Lets the websites in CORS_ORIGINS call the API from the browser
+│   ├── cors.middleware.js      Website forms: any site. Rest of the API: only the sites in CORS_ORIGINS
 │   ├── auth.middleware.js      requireAuth: session cookie or company API key -> req.user.companyId; CSRF check
 │   ├── rateLimit.middleware.js Per-IP limits: lead submissions and logins
 │   ├── validation.middleware.js  validate({ body, query, params }) with Zod schemas
@@ -260,6 +261,9 @@ Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `
 | `POST` | `/auth/login` 🌐 | `{ "email", "password" }` | `200 { data: user }` + session cookie (`401 INVALID_LOGIN`) |
 | `POST` | `/auth/logout` 🌐 | | `204` |
 | `GET` | `/auth/me` | | `200 { data: user }` |
+| `GET` | `/settings` | | `200 { data: { name, description, salesEmails, followUpsEnabled, followUpDelaysMinutes, formKey, formUrl }, aiEnabled }` |
+| `PATCH` | `/settings` | any of those fields except `formKey`/`formUrl` (owner only) | `200`, same shape. Up to 5 emails and 3 follow-ups, in increasing order, each ≤ 30 days |
+| `POST` | `/settings/api-key` | (owner only) | `200 { data: { apiKey } }`: shown once; the old key stops working |
 | `GET` | `/automation-events` | `page`, `limit`, `status`, `leadId` | `200 { data: [...], pagination }` |
 | `POST` | `/automation-events/:eventId/retry` | | `200` (FAILED jobs only, else `409 NOT_RETRYABLE`) |
 
@@ -294,7 +298,9 @@ curl -X POST -H "X-API-Key: $KEY" http://localhost:5000/api/automation-events/<e
 
 ## Connecting a website form
 
-Your website sends leads to your company's public form endpoint: `/api/forms/<form key>/leads` (`create-company` printed the form key). Add the site's address to `CORS_ORIGINS` in `backend/.env` (e.g. `CORS_ORIGINS=https://yoursite.com,https://www.yoursite.com`) and restart the backend. Then, in the site's JavaScript:
+The easy way: **Settings → Get leads from your website → Copy form code**, and paste it into any page of the website. It's a plain HTML form with a few lines of JavaScript, so it works in most website builders that let you add HTML.
+
+Under the hood, it sends leads to your company's public form endpoint, `/api/forms/<form key>/leads`. Any website may call it (no `CORS_ORIGINS` change needed). To build your own form:
 
 ```js
 const response = await fetch('https://<your-api>/api/forms/<form key>/leads', {
@@ -318,11 +324,12 @@ The form key isn't a secret: it only lets people submit leads to your company. *
 | **Companies** | Every query filters by the caller's company; another company's ids answer `404`. Tested by `npm test` |
 | **Admin endpoints** (read/edit leads, re-score, jobs) | Need a logged-in session or the company's API key (`X-API-Key`). Only a SHA-256 hash of the key is stored |
 | **Website forms** (public, `/api/forms/<form key>/leads`) | Rate limited per IP: `LEAD_RATE_LIMIT_MAX` per `LEAD_RATE_LIMIT_WINDOW_MINUTES` (default 10 per 15 min), then `429` |
-| **Browsers on other sites** | Blocked unless the site is in `CORS_ORIGINS`. (CORS only affects browsers; servers, curl and Postman aren't limited by it, which is why the API key still matters) |
+| **Settings** | Everyone in the company can see them; changing them or making a new API key is owner-only (`403 OWNER_ONLY`) |
+| **Browsers on other sites** | Website forms (`/api/forms/...`) accept any site: they're public anyway, without cookies or keys. The rest of the API is blocked unless the site is in `CORS_ORIGINS`. (CORS only affects browsers; servers, curl and Postman aren't limited by it, which is why the API key still matters) |
 
 Known limits:
 - Rate-limit counts live in memory: they reset on restart and aren't shared between several API instances. Behind a proxy (nginx, a load balancer, most hosting platforms), set `TRUST_PROXY=true`, otherwise every visitor looks like the proxy's IP and they share one limit.
-- `CORS_ORIGINS`, the sender address and the other settings in `backend/.env` are still shared by all companies. Per-company settings are the next step.
+- All companies send from the same address (`MAIL_FROM`), shown as "<Company> via LeadFlow", and leads' replies go to the shared inbox (`MAIL_REPLY_TO`). The "replied!" alert tells the company; it doesn't include the reply's text yet.
 - Reply detection's fallback (matching the sender's address, when the reply doesn't quote our email) picks the newest lead with that email across all companies.
 - `owner` and `member` roles are stored but not enforced yet.
 - A `409 DUPLICATE_LEAD` answer tells the caller that this email or phone was already submitted recently.
@@ -339,10 +346,12 @@ job PENDING → run handler → success → DELIVERED (with a short result note,
 
 | Job | When | What it does |
 |---|---|---|
-| `lead.notify_sales` | right away | Emails the lead's details to `SALES_EMAIL` |
+| `lead.notify_sales` | right away | Emails the lead's details to the company's alert emails (Settings). Skipped when there are none |
 | `lead.score` | right away (AI on) | OpenAI scores the lead; saves `aiScore: { score 0-100, label, reason, model, scoredAt }` |
-| `lead.follow_up` #1, #2 | `createdAt` + each value in `FOLLOW_UP_DELAYS_MINUTES` (AI on) | OpenAI writes a short personal email, it's sent to the lead and saved in `followUps` |
-| `lead.reply_alert` | when a lead replies (reply detection on) | Emails `SALES_EMAIL`: "<name> replied!" |
+| `lead.follow_up` #1, #2, #3 | `createdAt` + each of the company's follow-up delays (AI on, follow-ups on in Settings) | OpenAI writes a short personal email, it's sent to the lead as "<Company> via LeadFlow" and saved in `followUps` |
+| `lead.reply_alert` | when a lead replies (reply detection on) | Emails the company's alert emails: "<name> replied!" |
+
+Jobs read the company's settings when they run, so a change applies to jobs already waiting. Turning follow-ups off skips the planned ones too.
 
 If the jobs can't be saved, the lead is removed again and the request fails with 500, so a lead never exists without its jobs. (Transactions would be cleaner, but they need a MongoDB replica set.)
 
@@ -411,7 +420,9 @@ With `SMTP_HOST` empty (the default), emails are **printed in the backend consol
 
 To send real email, fill in the `SMTP_*` values. For Gmail: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`, your address as `SMTP_USER`, and a Gmail **App Password** (needs 2-step verification) as `SMTP_PASS`.
 
-### Settings (`backend/.env`)
+### Server settings (`backend/.env`)
+
+These are for the whole server. Each company's own settings (name, description, alert emails, follow-ups) are on the dashboard's Settings page.
 
 | Variable | Default | |
 |---|---|---|
@@ -430,11 +441,11 @@ To send real email, fill in the `SMTP_*` values. For Gmail: `SMTP_HOST=smtp.gmai
 | `OPENAI_API_KEY` | (empty) | Empty = AI off: no score or follow-up jobs are created |
 | `OPENAI_MODEL` | `gpt-5.4-mini` | Any chat model that supports JSON schema output |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Only change it to point at a fake or compatible server for testing |
-| `BUSINESS_NAME`, `BUSINESS_DESCRIPTION` | | Used in the prompts and the email sign-off |
-| `FOLLOW_UP_DELAYS_MINUTES` | `1440,4320` | Minutes after creation (1 and 3 days). Empty = no follow-ups. Use `1,2` while testing |
+| `BUSINESS_NAME`, `BUSINESS_DESCRIPTION` | | Starting name and description for the first company (`migrate:companies`) and the demo company (`demo:reset`) |
+| `FOLLOW_UP_DELAYS_MINUTES` | `1440,4320` | Starting follow-up delays for those companies, in minutes (1 and 3 days) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | empty = console | |
 | `MAIL_FROM` | `LeadFlow <hello@leadflow.local>` | Sender |
-| `SALES_EMAIL` | `sales@leadflow.local` | Receives the "new lead" and "replied" emails |
+| `SALES_EMAIL` | `sales@leadflow.local` | Starting alert email for those companies. `create-company` uses the owner's email instead |
 | `MAIL_REPLY_TO` | (empty = `MAIL_FROM`) | Where leads' replies go. Should be the inbox IMAP reads |
 | `PUBLIC_BASE_URL` | `http://localhost:5000` | This backend's public address, used in unsubscribe links |
 | `IMAP_HOST` | (empty = reply detection off) | e.g. `imap.gmail.com` |
@@ -445,14 +456,14 @@ To send real email, fill in the `SMTP_*` values. For Gmail: `SMTP_HOST=smtp.gmai
 Variables already set in the shell win over `backend/.env`, which is handy for one-off tests:
 
 ```bash
-FOLLOW_UP_DELAYS_MINUTES=0.5,1 npm start
+PORT=5056 MONGODB_URI=mongodb://localhost:27017/leadflow_sandbox npm start
 ```
 
 **Testing tip:** a second backend for experiments must use its own database (e.g. `MONGODB_URI=mongodb://localhost:27017/leadflow_sandbox PORT=5056 npm start`; not `leadflow_test`, which `npm test` wipes). Two backends on the same database share one job queue, so each would run the other's jobs.
 
 Known limits:
 - If the app crashes right after sending an email but before saving that it was sent, the retry sends it again.
-- Follow-up jobs are created with the lead; changing `FOLLOW_UP_DELAYS_MINUTES` only affects new leads.
+- Follow-up jobs are created with the lead, so changing the timing in Settings only affects new leads (turning follow-ups off does affect waiting ones).
 - A lead created while AI was off never gets AI jobs. Use `POST /leads/:id/score` to score it.
 
 ## Testing
@@ -494,7 +505,7 @@ postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadF
 ## Troubleshooting
 
 - **`401 UNAUTHORIZED`:** not logged in, or missing/wrong `X-API-Key`. In the test console, paste your company's API key into the key field.
-- **Lost the API key:** only its hash is stored, so it can't be shown again. A way to make a new one comes with the Settings page; until then, create it again with `create-company`.
+- **Lost the API key:** only its hash is stored, so it can't be shown again. The owner can make a new one under Settings → API key (the old one stops working).
 - **Website form gets `404 FORM_NOT_FOUND`:** the form key in the URL is wrong.
 - **Dashboard shows no leads after updating / startup warns "don't belong to a company yet":** run `npm run migrate:companies` once (demo: `npm run demo:reset`).
 - **`http://localhost:5000/` shows `NOT_FOUND`:** the dashboard isn't built. Run `cd dashboard && npm install && npm run build`, then restart the backend.
@@ -503,7 +514,9 @@ postman collection run postman/LeadFlow.postman_collection.json -e postman/LeadF
 - **Can't log in / forgot password:** there's no reset page yet. Create a new user with `npm run create-user`, or remove the old one in MongoDB (`db.users.deleteOne({ email: ... })`) and create it again.
 - **`403 FORBIDDEN` from the dashboard in development:** use `npm run dev` in `dashboard/` (its proxy sets the right Origin), not a different port.
 - **`429 RATE_LIMITED` while testing:** raise `LEAD_RATE_LIMIT_MAX` in `backend/.env`, or restart the backend (counts reset).
-- **Website form fails with a CORS error in the browser console:** add the site's exact origin (scheme + host + port, no path, e.g. `https://www.yoursite.com`) to `CORS_ORIGINS` and restart.
+- **Website form fails with a CORS error in the browser console:** check the URL is `/api/forms/<form key>/leads` (forms accept any site). Other API calls from a browser need the site's exact origin in `CORS_ORIGINS`.
+- **No "new lead" emails:** Settings → New lead alerts is empty (the job result says `skipped: no sales email set`), or `SMTP_HOST` is empty (emails only go to the console).
+- **Settings page is read-only:** only the owner can change settings.
 - **`connect ECONNREFUSED 127.0.0.1:27017`:** MongoDB isn't running. `sudo systemctl start mongod`.
 - **`[server] cannot listen on port 5000: EADDRINUSE`:** another backend is still running. Find it with `ss -ltnp | grep 5000`.
 - **AI jobs failing with `OpenAI responded 429: You have no credits remaining`:** add credits at platform.openai.com → Billing, then press Retry on the FAILED jobs (or wait for the next automatic retry).

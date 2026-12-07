@@ -58,9 +58,18 @@ try {
   console.log(`Deleted ${leads.deletedCount} demo leads and ${events.deletedCount} jobs from "${dbName}".`);
 
   // One demo company, kept between resets (the /demo page uses its form key).
+  // Its settings go back to demo values on every reset: fast follow-ups so the audience sees them.
+  const demoSettings = {
+    description: env.businessDescription,
+    salesEmails: [env.salesEmail],
+    followUpsEnabled: true,
+    followUpDelaysMinutes: env.followUpDelaysMinutes,
+  };
   let company = await Company.findOne().sort({ createdAt: 1 }).lean();
-  if (!company) {
-    company = (await createCompany({ name: env.businessName })).company;
+  if (company) {
+    company = await Company.findByIdAndUpdate(company._id, { $set: demoSettings }, { returnDocument: 'after' }).lean();
+  } else {
+    company = (await createCompany({ name: env.businessName, ...demoSettings })).company;
     console.log(`Created demo company "${company.name}".`);
   }
 
@@ -88,7 +97,7 @@ try {
         number: 1,
         to: email,
         subject: `Following up on your enquiry, ${first}`,
-        body: `Hi ${first},\n\nThanks for reaching out about ${requirements.charAt(0).toLowerCase()}${requirements.slice(1)} Would a quick call this week help you see a few options?\n\nThe ${env.businessName} team`,
+        body: `Hi ${first},\n\nThanks for reaching out about ${requirements.charAt(0).toLowerCase()}${requirements.slice(1)} Would a quick call this week help you see a few options?\n\nThe ${company.name} team`,
         sentAt: ago(hoursAgo - 24),
         messageId: `<sample-${i}@leadflow.local>`,
       });

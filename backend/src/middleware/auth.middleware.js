@@ -50,3 +50,10 @@ export function readCookie(req, name) {
   }
   return null;
 }
+
+// Use after requireAuth: only the company's owner may continue (settings, API key).
+// The API key counts as the owner: whoever holds it already has full access.
+export function requireOwner(req, res, next) {
+  if (req.user?.role !== 'owner') throw new AppError(403, 'OWNER_ONLY', 'Only the company owner can do this');
+  next();
+}

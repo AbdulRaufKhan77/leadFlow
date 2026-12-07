@@ -3,6 +3,7 @@ import { AppError } from '../middleware/error.middleware.js';
 import { env } from '../config/env.js';
 import { AutomationEvent } from '../models/AutomationEvent.js';
 import { createLeadEvents } from './automation.service.js';
+import { getCompany } from './company.service.js';
 
 // Input to these functions has already been validated and normalized
 // by validators/lead.validator.js.
@@ -46,9 +47,12 @@ export async function createLead(companyId, data) {
   // Lead and outbox events are separate writes. MongoDB transactions would need a replica set,
   // so instead: if the events can't be saved, remove the lead (and any events already saved)
   // and fail the request. That way a saved lead always has its events, and the client can safely retry.
+  const company = await getCompany(companyId);
+  if (!company) throw new AppError(404, 'NOT_FOUND', 'Company not found');
+
   const lead = await Lead.create({ ...data, companyId });
   try {
-    await createLeadEvents(lead);
+    await createLeadEvents(lead, company);
   } catch (err) {
     await Promise.all([
       Lead.deleteOne({ _id: lead._id }),

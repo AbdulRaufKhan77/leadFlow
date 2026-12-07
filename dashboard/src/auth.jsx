@@ -28,12 +28,18 @@ export function AuthProvider({ children }) {
     setDemoMode(Boolean(res.demoMode));
   }, []);
 
+  // Reload the user, e.g. after the company was renamed in Settings (the header shows its name).
+  const refreshUser = useCallback(async () => {
+    const res = await api('/auth/me');
+    setUser(res.data);
+  }, []);
+
   const logout = useCallback(async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, demoMode, login, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, demoMode, login, logout, refreshUser }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

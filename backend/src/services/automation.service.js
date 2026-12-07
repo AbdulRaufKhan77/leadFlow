@@ -5,6 +5,7 @@ import { AppError } from '../middleware/error.middleware.js';
 import { env } from '../config/env.js';
 import { isAiEnabled, scoreLead, writeFollowUpEmail } from './ai.service.js';
 import { sendMail } from './mail.service.js';
+import { getCompany } from './company.service.js';
 
 const BATCH_SIZE = 10; // max events handled per poll
 const LOCK_MS = 60_000; // how long a claimed event is reserved for one worker
@@ -16,9 +17,9 @@ const MAX_RETRY_DELAY_MS = 60 * 60 * 1000;
 // ---------------------------------------------------------------------------
 
 // Called once per new lead (lead.service.js). Always queues the "new lead" email to sales.
-// With AI on, it also queues an AI score now and the follow-ups for later
-// (nextAttemptAt = createdAt + FOLLOW_UP_DELAYS_MINUTES).
-export async function createLeadEvents(lead) {
+// With AI on, it also queues an AI score now and, if the company has follow-ups on, the
+// follow-ups for later (nextAttemptAt = createdAt + the company's follow-up delays).
+export async function createLeadEvents(lead, company) {
   const leadId = String(lead._id);
   const { companyId } = lead;
   const events = [{ eventId: randomUUID(), eventType: 'lead.notify_sales', companyId, data: { leadId, name: lead.name } }];
@@ -26,7 +27,8 @@ export async function createLeadEvents(lead) {
   if (isAiEnabled()) {
     events.push({ eventId: randomUUID(), eventType: 'lead.score', companyId, data: { leadId } });
 
-    env.followUpDelaysMinutes.forEach((minutes, index) => {
+    const delays = company.followUpsEnabled ? company.followUpDelaysMinutes : [];
+    delays.forEach((minutes, index) => {
       events.push({
         eventId: randomUUID(),
         eventType: 'lead.follow_up',
@@ -76,6 +78,13 @@ function findEventLead(event) {
   return Lead.findOne({ _id: event.data.leadId, companyId: event.companyId }).lean();
 }
 
+// The job's company with its current settings (so a settings change applies to jobs already queued).
+async function eventCompany(event) {
+  const company = await getCompany(event.companyId);
+  if (!company) throw new Error(`company ${event.companyId} not found`);
+  return company;
+}
+
 // Event types this process can handle. Others (AI jobs without a key) stay PENDING.
 function enabledEventTypes() {
   return Object.keys(HANDLERS).filter((type) => HANDLERS[type].isEnabled());
@@ -85,6 +94,8 @@ function enabledEventTypes() {
 async function notifySales(event) {
   const lead = await findEventLead(event);
   if (!lead) return 'skipped: lead not found';
+  const company = await eventCompany(event);
+  if (!company.salesEmails.length) return 'skipped: no sales email set (Settings)';
 
   const text = [
     'A new lead just arrived in LeadFlow.',
@@ -104,15 +115,15 @@ async function notifySales(event) {
     `Created: ${lead.createdAt.toISOString()}`,
   ].join('\n');
 
-  await sendMail({ to: env.salesEmail, subject: `New lead: ${lead.name} (${lead.source})`, text });
-  return `emailed ${env.salesEmail}`;
+  await sendMail({ to: company.salesEmails, subject: `New lead: ${lead.name} (${lead.source})`, text });
+  return `emailed ${company.salesEmails.join(', ')}`;
 }
 
 async function handleLeadScore(event) {
   const lead = await findEventLead(event);
   if (!lead) return 'skipped: lead not found';
 
-  const result = await scoreLead(lead);
+  const result = await scoreLead(lead, await eventCompany(event));
   await Lead.updateOne({ _id: lead._id }, { $set: { aiScore: { ...result, scoredAt: new Date() } } });
   return `score ${result.score} (${result.label})`;
 }
@@ -121,14 +132,15 @@ async function handleFollowUp(event) {
   const number = event.data.followUpNumber;
 
   const lead = await findEventLead(event);
-  const skipReason = followUpSkipReason(lead, number);
+  const company = await eventCompany(event);
+  const skipReason = followUpSkipReason(lead, number, company);
   if (skipReason) return `skipped: ${skipReason}`;
 
-  const email = await writeFollowUpEmail(lead, number);
+  const email = await writeFollowUpEmail(lead, number, company);
 
   // The AI call takes a few seconds; check again in case a salesperson got there first.
   const latest = await Lead.findById(lead._id).lean();
-  const lateSkipReason = followUpSkipReason(latest, number);
+  const lateSkipReason = followUpSkipReason(latest, number, company);
   if (lateSkipReason) return `skipped: ${lateSkipReason}`;
 
   // Every follow-up carries an unsubscribe link, plus the standard headers that let Gmail and
@@ -137,6 +149,7 @@ async function handleFollowUp(event) {
   const text = `${email.body}\n\n--\nDon't want these emails? Unsubscribe: ${unsubscribeUrl}`;
 
   const messageId = await sendMail({
+    fromName: company.name,
     to: latest.email,
     subject: email.subject,
     text,
@@ -166,6 +179,8 @@ async function ensureUnsubscribeToken(lead) {
 async function sendReplyAlert(event) {
   const lead = await findEventLead(event);
   if (!lead) return 'skipped: lead not found';
+  const company = await eventCompany(event);
+  if (!company.salesEmails.length) return 'skipped: no sales email set (Settings)';
 
   const text = [
     `${lead.name} replied to a follow-up email. Now is a great time to get back to them.`,
@@ -180,13 +195,14 @@ async function sendReplyAlert(event) {
     `Lead ID: ${lead._id}`,
   ].join('\n');
 
-  await sendMail({ to: env.salesEmail, subject: `${lead.name} replied!`, text });
-  return `emailed ${env.salesEmail}`;
+  await sendMail({ to: company.salesEmails, subject: `${lead.name} replied!`, text });
+  return `emailed ${company.salesEmails.join(', ')}`;
 }
 
 // Follow-ups are only for leads nobody has dealt with yet.
-function followUpSkipReason(lead, number) {
+function followUpSkipReason(lead, number, company) {
   if (!lead) return 'lead not found';
+  if (!company.followUpsEnabled) return 'follow-ups are off for this company (Settings)';
   if (!lead.email) return 'lead has no email';
   if (lead.unsubscribedAt) return 'lead unsubscribed';
   if (lead.followUpsStopped) return 'follow-ups stopped by a user';
@@ -208,6 +224,7 @@ function followUpSkipReason(lead, number) {
 
 let timer = null;
 let stopped = true;
+let stopping = false; // set during shutdown: finish the current job, don't start new ones
 let currentRun = null;
 
 export function startDispatcher() {
@@ -215,6 +232,7 @@ export function startDispatcher() {
 
   const types = enabledEventTypes();
   stopped = false;
+  stopping = false;
   console.log(`[outbox] dispatcher started (every ${env.outboxPollIntervalMs}ms) for: ${types.join(', ')}`);
   scheduleNextRun(0);
 }
@@ -223,6 +241,7 @@ export function startDispatcher() {
 export async function stopDispatcher() {
   if (stopped) return;
   stopped = true;
+  stopping = true;
   clearTimeout(timer);
   await currentRun;
   console.log('[outbox] dispatcher stopped');
@@ -238,8 +257,9 @@ function scheduleNextRun(delay) {
   }, delay);
 }
 
+// Runs up to BATCH_SIZE due jobs. Also called directly by the tests (without the timer).
 export async function dispatchDueEvents() {
-  for (let i = 0; i < BATCH_SIZE && !stopped; i++) {
+  for (let i = 0; i < BATCH_SIZE && !stopping; i++) {
     const event = await claimNextDueEvent();
     if (!event) return;
     await runHandler(event);
