@@ -11,6 +11,8 @@ router.get('/', async (req, res) => {
     status: dbUp ? 'ok' : 'degraded',
     uptimeSeconds: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
+    // On Vercel: the git commit this deployment runs, to check which version is live.
+    ...(process.env.VERCEL_GIT_COMMIT_SHA && { version: process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7) }),
     services: {
       api: 'up',
       database: dbUp ? 'up' : 'down',

@@ -19,7 +19,7 @@ const { env } = await import('../src/config/env.js');
 const dbName = new URL(env.mongodbUri).pathname.slice(1);
 if (!dbName.includes('test')) throw new Error(`Refusing to run tests on "${dbName}"`);
 
-const { default: handler, removeRewriteParam } = await import('../src/vercel.js');
+const { default: handler } = await import('../src/vercel.js');
 const { disconnectDatabase } = await import('../src/config/database.js');
 const { createCompany } = await import('../src/services/company.service.js');
 const leadService = await import('../src/services/lead.service.js');
@@ -104,20 +104,18 @@ test('the dashboard and API still work through the Vercel handler', async () => 
   assert.equal((await fetch(`${base}/demo`)).status, 200);
 });
 
-test('the "path" query Vercel adds when rewriting /api/* is removed again', async () => {
-  const fix = (url) => {
-    const req = { url };
-    removeRewriteParam(req);
-    return req.url;
-  };
-  assert.equal(fix('/api/dashboard/stats?days=7&path=dashboard%2Fstats'), '/api/dashboard/stats?days=7');
-  assert.equal(fix('/api/leads?path=leads'), '/api/leads');
-  assert.equal(fix('/api/leads?status=NEW'), '/api/leads?status=NEW');
-  assert.equal(fix('/api/leads?path=something-else'), '/api/leads?path=something-else'); // not ours: left alone
-
-  // End to end, with Vercel's own copy of the query on the request: query-validated routes work.
-  for (const url of ['/api/dashboard/stats?days=7&path=dashboard%2Fstats', '/api/leads?page=1&limit=20&path=leads']) {
+test('the "path" query Vercel adds when rewriting /api/* is ignored', async () => {
+  // The test server above also puts a Vercel-style copy of the query on req.query.
+  for (const url of [
+    '/api/dashboard/stats?days=7&path=dashboard%2Fstats',
+    '/api/leads?page=1&limit=20&path=leads',
+    '/api/leads?status=NEW&path=leads',
+    '/api/automation-events?limit=5&path=automation-events',
+  ]) {
     const res = await fetch(`${base}${url}`, { headers: { 'X-API-Key': apiKey } });
     assert.equal(res.status, 200, `${url}: ${await res.clone().text()}`);
   }
+  // Other unknown keys are still rejected.
+  const bad = await fetch(`${base}/api/leads?colour=red`, { headers: { 'X-API-Key': apiKey } });
+  assert.equal(bad.status, 400);
 });
