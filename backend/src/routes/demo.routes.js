@@ -16,7 +16,10 @@ import { markReplied } from '../services/inbox.service.js';
 // real website would. The demo database has one company, created by `npm run demo:reset`.
 // ---------------------------------------------------------------------------
 
-const template = readFileSync(new URL('../../demo/index.html', import.meta.url), 'utf8');
+// Read on first use, not at startup: this file is only loaded on a server, but on Vercel
+// every module loads on every cold start, and a missing file must not break the whole API.
+let template;
+const demoTemplate = () => (template ??= readFileSync(new URL('../../demo/index.html', import.meta.url), 'utf8'));
 
 export const demoPageRoutes = Router();
 
@@ -27,7 +30,7 @@ demoPageRoutes.get('/', async (req, res) => {
     return;
   }
   res.type('html').send(
-    template
+    demoTemplate()
       .replaceAll('{{BUSINESS_NAME}}', escapeHtml(company.name))
       .replaceAll('{{FORM_KEY}}', encodeURIComponent(company.formKey)),
   );

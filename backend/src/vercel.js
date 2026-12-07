@@ -1,7 +1,4 @@
 import { waitUntil } from '@vercel/functions';
-import { connectDatabase } from './config/database.js';
-import { createApp } from './app.js';
-import { drainDueEvents } from './services/automation.service.js';
 
 // Entry point on Vercel (api/index.js re-exports this). Same app as server.js, but:
 // - nothing runs between requests, so there's no dispatcher timer or inbox watcher. A scheduler
@@ -9,28 +6,48 @@ import { drainDueEvents } from './services/automation.service.js';
 // - after every change (a new lead, a reply, a retry), due jobs run straight away, after the
 //   response has been sent, so new-lead alerts and AI scores don't wait for the next tick;
 // - one database connection is opened per instance and reused by the following requests.
+//
+// The app is loaded inside the handler, not with a top-level import: a configuration error
+// (e.g. MONGODB_URI not set in Vercel) then comes back as a readable message instead of
+// Vercel's bare FUNCTION_INVOCATION_FAILED page.
 
 const AFTER_CHANGE_BUDGET_MS = 20_000;
 
-const app = createApp();
-let connecting = null;
+let starting = null;
 
-function ensureDatabase() {
-  connecting ??= connectDatabase().catch((err) => {
-    connecting = null; // try again on the next request
+function start() {
+  starting ??= (async () => {
+    const [{ connectDatabase }, { createApp }, { drainDueEvents }] = await Promise.all([
+      import('./config/database.js'),
+      import('./app.js'),
+      import('./services/automation.service.js'),
+    ]);
+    await connectDatabase();
+    return { app: createApp(), drainDueEvents };
+  })().catch((err) => {
+    starting = null; // try again on the next request
     throw err;
   });
-  return connecting;
+  return starting;
 }
 
 export default async function handler(req, res) {
+  let app;
+  let drainDueEvents;
   try {
-    await ensureDatabase();
+    ({ app, drainDueEvents } = await start());
   } catch (err) {
-    console.error('[db] cannot connect:', err.message);
-    res.statusCode = 503;
+    const config = /environment variable|FOLLOW_UP_DELAYS|DUPLICATE_WINDOW/.test(err.message);
+    console.error('[vercel] cannot start:', err.message);
+    res.statusCode = config ? 500 : 503;
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Database unavailable, please try again shortly' } }));
+    res.end(
+      JSON.stringify({
+        error: config
+          ? { code: 'SERVER_MISCONFIGURED', message: `${err.message}. Add it in Vercel (Settings → Environment Variables), then redeploy.` }
+          : { code: 'DATABASE_UNAVAILABLE', message: 'Database unavailable, please try again shortly' },
+      }),
+    );
     return;
   }
 
