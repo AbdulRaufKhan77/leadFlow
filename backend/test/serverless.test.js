@@ -19,7 +19,7 @@ const { env } = await import('../src/config/env.js');
 const dbName = new URL(env.mongodbUri).pathname.slice(1);
 if (!dbName.includes('test')) throw new Error(`Refusing to run tests on "${dbName}"`);
 
-const { default: handler } = await import('../src/vercel.js');
+const { default: handler, removeRewriteParam } = await import('../src/vercel.js');
 const { disconnectDatabase } = await import('../src/config/database.js');
 const { createCompany } = await import('../src/services/company.service.js');
 const leadService = await import('../src/services/lead.service.js');
@@ -29,6 +29,7 @@ const { Company } = await import('../src/models/Company.js');
 let server;
 let base;
 let company;
+let apiKey;
 
 before(async () => {
   server = createServer(handler).listen(0);
@@ -38,7 +39,7 @@ before(async () => {
   // The first request opens the database connection (like a cold start on Vercel).
   assert.equal((await fetch(`${base}/api/health`)).status, 200);
   await Company.db.dropDatabase();
-  ({ company } = await createCompany({ name: 'Serverless Homes', salesEmails: ['sales@serverless.test'] }));
+  ({ company, apiKey } = await createCompany({ name: 'Serverless Homes', salesEmails: ['sales@serverless.test'] }));
 });
 
 after(async () => {
@@ -95,4 +96,20 @@ test('the tick runs jobs that are waiting', async () => {
 test('the dashboard and API still work through the Vercel handler', async () => {
   assert.equal((await fetch(`${base}/api/leads`)).status, 401);
   assert.equal((await fetch(`${base}/demo`)).status, 200);
+});
+
+test('the "path" query Vercel adds when rewriting /api/* is removed again', async () => {
+  const fix = (url) => {
+    const req = { url };
+    removeRewriteParam(req);
+    return req.url;
+  };
+  assert.equal(fix('/api/dashboard/stats?days=7&path=dashboard%2Fstats'), '/api/dashboard/stats?days=7');
+  assert.equal(fix('/api/leads?path=leads'), '/api/leads');
+  assert.equal(fix('/api/leads?status=NEW'), '/api/leads?status=NEW');
+  assert.equal(fix('/api/leads?path=something-else'), '/api/leads?path=something-else'); // not ours: left alone
+
+  // End to end: a query-validated route accepts the request.
+  const res = await fetch(`${base}/api/dashboard/stats?days=7&path=dashboard%2Fstats`, { headers: { 'X-API-Key': apiKey } });
+  assert.equal(res.status, 200, await res.clone().text());
 });

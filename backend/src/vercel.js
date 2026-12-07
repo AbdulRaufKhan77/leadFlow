@@ -51,6 +51,8 @@ export default async function handler(req, res) {
     return;
   }
 
+  removeRewriteParam(req);
+
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
     // Registered now (Vercel needs that during the request); runs once the response is sent.
     waitUntil(
@@ -61,4 +63,16 @@ export default async function handler(req, res) {
   }
 
   app(req, res);
+}
+
+// vercel.json rewrites /api/:path* to this function, and Vercel adds the matched part to the
+// query: /api/dashboard/stats?days=7 arrives as ...?days=7&path=dashboard%2Fstats. The API
+// rejects unknown query fields, so remove it again (only when it is exactly that added value).
+export function removeRewriteParam(req) {
+  if (!req.url.includes('path=')) return;
+  const url = new URL(req.url, 'http://localhost');
+  const added = decodeURIComponent(url.pathname.replace(/^\/api\/?/, ''));
+  if (!url.searchParams.getAll('path').includes(added)) return;
+  url.searchParams.delete('path', added);
+  req.url = url.pathname + url.search;
 }
