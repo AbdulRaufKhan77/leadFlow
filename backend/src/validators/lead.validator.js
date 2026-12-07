@@ -29,22 +29,31 @@ const businessType = z.string().trim().min(1).max(100);
 const requirements = z.string().trim().max(2000);
 const budget = z.number().nonnegative();
 
-// Unknown fields are rejected (strictObject) so typos like "emial" fail loudly.
+const newLeadFields = {
+  name,
+  email: email.optional(),
+  phone: phone.optional(),
+  source: z.enum(LEAD_SOURCES),
+  businessType: businessType.optional(),
+  requirements: requirements.optional(),
+  budget: budget.optional(),
+  priority: z.enum(LEAD_PRIORITIES).optional(),
+};
+
+const hasEmailOrPhone = [
+  (data) => data.email || data.phone,
+  { message: 'Either email or phone is required', path: ['email'] },
+];
+
+// POST /api/leads (dashboard / API key). Unknown fields are rejected (strictObject) so typos
+// like "emial" fail loudly. followUpsStopped: true = never send this lead automatic follow-ups,
+// e.g. someone who replied to your cold email and is already talking to you.
 export const createLeadSchema = z
-  .strictObject({
-    name,
-    email: email.optional(),
-    phone: phone.optional(),
-    source: z.enum(LEAD_SOURCES),
-    businessType: businessType.optional(),
-    requirements: requirements.optional(),
-    budget: budget.optional(),
-    priority: z.enum(LEAD_PRIORITIES).optional(),
-  })
-  .refine((data) => data.email || data.phone, {
-    message: 'Either email or phone is required',
-    path: ['email'],
-  });
+  .strictObject({ ...newLeadFields, followUpsStopped: z.boolean().optional() })
+  .refine(...hasEmailOrPhone);
+
+// POST /api/forms/:formKey/leads (public website forms): visitors can't switch follow-ups off.
+export const formLeadSchema = z.strictObject(newLeadFields).refine(...hasEmailOrPhone);
 
 // PATCH /api/leads/:id. Status has its own endpoint, so it is not accepted here.
 // Fields can be changed but not cleared, so a lead always keeps an email or a phone.

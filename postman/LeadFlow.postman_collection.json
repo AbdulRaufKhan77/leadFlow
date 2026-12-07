@@ -229,7 +229,7 @@
                   "key": "source",
                   "value": "WEBSITE",
                   "disabled": true,
-                  "description": "WEBSITE | FACEBOOK | INSTAGRAM | GOOGLE_ADS | WHATSAPP | REFERRAL | MANUAL | OTHER"
+                  "description": "WEBSITE | FACEBOOK | INSTAGRAM | GOOGLE_ADS | WHATSAPP | EMAIL | REFERRAL | MANUAL | OTHER"
                 },
                 {
                   "key": "search",

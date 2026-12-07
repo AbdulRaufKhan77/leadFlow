@@ -105,6 +105,7 @@ React 19 + Vite + React Router, plain JavaScript and plain CSS (no UI library). 
 |---|---|
 | **Today** (`/`) | Who to talk to now: leads who **replied** to a follow-up, then **HOT** leads nobody has contacted, then everyone still waiting (oldest first). Plus 3 numbers for the last 7 days. Refreshes every 30s |
 | **Leads** (`/leads`) | All leads: search, filter by status and AI label, sort by newest or AI score. Filters are in the URL |
+| **Add lead** (`/leads/new`) | Add a lead by hand, e.g. someone who replied to your cold email, called, or walked in. It gets an AI score like any other lead. Follow-ups are optional per lead (off by default for email replies, since you're already talking) |
 | **Lead** (`/leads/:id`) | **Call / WhatsApp / Email** buttons open the app *and* record the contact (which stops follow-ups and moves a NEW lead to CONTACTED). Status, AI score and reason, follow-ups sent and the next one due, an on/off switch for follow-ups, notes, and the full history with who did what |
 | **Stats** (`/stats`) | New leads, typical response time, leads brought back by follow-ups, conversions, leads per day, AI labels, sources, statuses. 7 / 30 / 90 days |
 | **Settings** (`/settings`) | Business name and description (for the AI), who gets new-lead alerts, follow-ups on/off and when (up to 3), ready-to-paste website form code, a new API key. Everyone sees it; only the owner can change it |
@@ -118,7 +119,7 @@ dashboard/src/
 ├── format.js           Dates, money, labels
 ├── styles.css          All styles (light + dark)
 ├── components/         Layout (top/bottom nav), LeadCard, Badges
-└── pages/              LoginPage, HomePage, LeadsPage, LeadPage, StatsPage, SettingsPage
+└── pages/              LoginPage, HomePage, LeadsPage, AddLeadPage, LeadPage, StatsPage, SettingsPage
 ```
 
 ### Users and login
@@ -224,13 +225,13 @@ For expected errors, throw `new AppError(status, code, message)`.
 |---|---|
 | `name` | Required, at most 200 characters |
 | `email` / `phone` | At least one is required. Email is trimmed and lowercased. Phone has spaces, dashes, dots and brackets removed and must be international format (`+971501234567`) |
-| `source` | Required: `WEBSITE` `FACEBOOK` `INSTAGRAM` `GOOGLE_ADS` `WHATSAPP` `REFERRAL` `MANUAL` `OTHER` |
+| `source` | Required: `WEBSITE` `FACEBOOK` `INSTAGRAM` `GOOGLE_ADS` `WHATSAPP` `EMAIL` `REFERRAL` `MANUAL` `OTHER` |
 | `status` | `NEW` (default) `QUALIFIED` `CONTACTED` `FOLLOW_UP` `CONVERTED` `LOST` |
 | `priority` | `LOW` `MEDIUM` (default) `HIGH` |
 | `budget` | Number of 0 or more |
 | `businessType`, `requirements`, `assignedTo` | Optional |
 | `lastContactedAt` | Optional. The last time a *person* contacted the lead; setting it stops automatic follow-ups. `firstContactedAt` is set once, for the response-time stat |
-| `followUpsStopped` | Optional boolean. `true` = no more automatic follow-ups for this lead |
+| `followUpsStopped` | Optional boolean. `true` = no more automatic follow-ups for this lead. Can be set when adding a lead from the dashboard or API (for example a reply to your cold email), but not from website forms |
 | `activity` | Read-only log of contacts, status changes, notes and follow-up switches, each with who and when |
 | `aiScore`, `followUps` | Read-only, filled in by the AI jobs |
 

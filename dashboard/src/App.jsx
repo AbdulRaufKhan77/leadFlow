@@ -4,6 +4,7 @@ import Layout from './components/Layout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import HomePage from './pages/HomePage.jsx';
 import LeadsPage from './pages/LeadsPage.jsx';
+import AddLeadPage from './pages/AddLeadPage.jsx';
 import LeadPage from './pages/LeadPage.jsx';
 import StatsPage from './pages/StatsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
@@ -19,6 +20,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
         <Route path="leads" element={<LeadsPage />} />
+        <Route path="leads/new" element={<AddLeadPage />} />
         <Route path="leads/:id" element={<LeadPage />} />
         <Route path="stats" element={<StatsPage />} />
         <Route path="settings" element={<SettingsPage />} />

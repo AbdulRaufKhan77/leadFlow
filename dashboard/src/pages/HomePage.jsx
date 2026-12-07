@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import LeadCard, { repliedNote } from '../components/LeadCard.jsx';
@@ -41,7 +42,10 @@ export default function HomePage() {
 
   return (
     <>
-      <h1>Hi {user.name.split(' ')[0]}</h1>
+      <div className="page-head">
+        <h1>Hi {user.name.split(' ')[0]}</h1>
+        <Link to="/leads/new" className="button primary">+ Add lead</Link>
+      </div>
 
       {stats && (
         <div className="tiles">

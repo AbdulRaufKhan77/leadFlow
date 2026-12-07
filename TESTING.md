@@ -74,6 +74,11 @@ On a lead page:
 
 ✅ Everything appears in the lead's history, and follow-ups stop once someone has contacted the lead.
 
+Then add a lead by hand: on **Today**, click **+ Add lead**. Pretend someone replied to your cold email: enter a name and email, and choose "Email" as the source.
+
+✅ "Send automatic follow-up emails" switches off on its own. After **Add lead**, the lead page opens with follow-ups "Off for this lead", and the lead is on Today.
+✅ Adding the same email again says it was already added, with a link to open it.
+
 ## Step 10: Test unsubscribe
 
 Copy the unsubscribe link from a follow-up email in terminal 1 and open it in the browser.

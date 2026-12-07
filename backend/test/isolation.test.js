@@ -246,3 +246,33 @@ test('a reply alert goes to the company of the lead that replied', async () => {
   const alert = await AutomationEvent.findOne({ eventType: 'lead.reply_alert', 'data.leadId': B.otherLeadId }).lean();
   assert.equal(String(alert.companyId), String(B.company._id));
 });
+
+// Last, so the extra leads don't change the counts checked above.
+test('adding a lead by hand: own company, EMAIL source, follow-ups can start switched off', async () => {
+  const res = await call(A, 'POST', '/leads', {
+    name: 'Cold Email Reply',
+    email: 'reply@example.com',
+    source: 'EMAIL',
+    requirements: 'Replied to our email, wants a viewing',
+    followUpsStopped: true,
+  });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  const lead = await Lead.findById(res.body.data._id);
+  assert.equal(String(lead.companyId), String(A.company._id));
+  assert.equal(lead.source, 'EMAIL');
+  assert.equal(lead.followUpsStopped, true);
+
+  // Without the flag, follow-ups stay on as before.
+  const normal = await call(A, 'POST', '/leads', { name: 'Walk In', phone: '+971503333333', source: 'MANUAL' });
+  assert.equal(normal.status, 201);
+  assert.equal(normal.body.data.followUpsStopped, false);
+});
+
+test('website forms can\'t switch off follow-ups', async () => {
+  const res = await fetch(`${base}/api/forms/${A.company.formKey}/leads`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Sneaky', email: 'sneaky@example.com', source: 'WEBSITE', followUpsStopped: true }),
+  });
+  assert.equal(res.status, 400);
+});

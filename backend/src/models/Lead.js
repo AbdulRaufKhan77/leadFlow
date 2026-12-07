@@ -8,6 +8,7 @@ export const LEAD_SOURCES = [
   'INSTAGRAM',
   'GOOGLE_ADS',
   'WHATSAPP',
+  'EMAIL', // e.g. a reply to a cold email, added by hand
   'REFERRAL',
   'MANUAL',
   'OTHER',

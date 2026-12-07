@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api } from '../api.js';
 import LeadCard from '../components/LeadCard.jsx';
 import { humanize, timeAgo } from '../format.js';
@@ -44,7 +44,10 @@ export default function LeadsPage() {
 
   return (
     <>
-      <h1>Leads</h1>
+      <div className="page-head">
+        <h1>Leads</h1>
+        <Link to="/leads/new" className="button primary">+ Add lead</Link>
+      </div>
       <form
         className="filters"
         onSubmit={(e) => {
