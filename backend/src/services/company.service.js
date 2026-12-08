@@ -29,6 +29,8 @@ export function settingsView(company, publicBaseUrl) {
     followUpDelaysMinutes: company.followUpDelaysMinutes,
     formKey: company.formKey,
     formUrl: `${publicBaseUrl}/api/forms/${company.formKey}/leads`,
+    // Ready-made form page to share as a link (routes/hostedForm.routes.js).
+    hostedFormUrl: `${publicBaseUrl}/f/${company.formKey}`,
   };
 }
 

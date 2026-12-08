@@ -42,6 +42,10 @@ Open **⚙️ Settings**:
 
 ## Step 5: Send a lead like a customer would
 
+**Option A: your lead form link.** In **⚙️ Settings**, under "Your lead form link", click **Open**. Fill in a name, phone or email and what you're looking for, then send. To test channel tracking, open one of the per-channel links instead (e.g. Instagram) and check the lead's source says Instagram.
+
+**Option B: the demo website.**
+
 Open **http://localhost:5000/demo** in a new tab. Fill in a name, your email and what you're looking for (e.g. "3-bed villa, budget 2M"), then send.
 
 ✅ It shows a thank-you message.

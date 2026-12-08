@@ -112,7 +112,7 @@ React 19 + Vite + React Router, plain JavaScript and plain CSS (no UI library). 
 | **Add lead** (`/leads/new`) | Add a lead by hand, e.g. someone who replied to your cold email, called, or walked in. It gets an AI score like any other lead. Follow-ups are optional per lead (off by default for email replies, since you're already talking) |
 | **Lead** (`/leads/:id`) | **Call / WhatsApp / Email** buttons open the app *and* record the contact (which stops follow-ups and moves a NEW lead to CONTACTED). Status, AI score and reason, follow-ups sent and the next one due, an on/off switch for follow-ups, notes, and the full history with who did what |
 | **Stats** (`/stats`) | New leads, typical response time, leads brought back by follow-ups, conversions, leads per day, AI labels, sources, statuses. 7 / 30 / 90 days |
-| **Settings** (`/settings`) | Business name and description (for the AI), who gets new-lead alerts, follow-ups on/off and when (up to 3), ready-to-paste website form code, a new API key. Everyone sees it; only the owner can change it |
+| **Settings** (`/settings`) | Your lead form link (one per channel), business name and description (for the AI), who gets new-lead alerts, follow-ups on/off and when (up to 3), ready-to-paste website form code, a new API key. Everyone sees it; only the owner can change it |
 
 ```
 dashboard/src/
@@ -300,6 +300,14 @@ curl -X POST -H "X-API-Key: $KEY" http://localhost:5000/api/leads/<id>/score
 curl -H "X-API-Key: $KEY" 'http://localhost:5000/api/automation-events?status=FAILED'
 curl -X POST -H "X-API-Key: $KEY" http://localhost:5000/api/automation-events/<eventId>/retry
 ```
+
+## Lead form link (no website needed)
+
+Every company gets a ready-made enquiry page at **`/f/<form key>`**: its name and description, and a short form (name, phone with country code, email, what they're looking for). Share the link anywhere: Instagram bio, WhatsApp, Facebook, a QR code, an email signature. **Settings → Your lead form link** has it, with Copy and Open.
+
+Add `?source=instagram` (or `facebook`, `whatsapp`, `google_ads`, `referral`…) to see in Stats which channel each lead came from; Settings lists a link per channel. Without it, or with an unknown value, leads are saved as `WEBSITE`.
+
+The page is served by the backend (`backend/src/routes/hostedForm.routes.js`, HTML built in code) and sends to the same `/api/forms/<form key>/leads` as the website form, so the same rate limit, duplicate check, AI score and alerts apply. Links use `PUBLIC_BASE_URL`, so set it to the live address.
 
 ## Connecting a website form
 

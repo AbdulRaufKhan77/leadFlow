@@ -128,3 +128,55 @@ test('the "path" query Vercel adds when rewriting /api/* is ignored', async () =
     assert.equal(bad.status, 400, url);
   }
 });
+
+test('hosted form page /f/<formKey>: company name, form address and channel', async () => {
+  await Company.updateOne({ _id: company._id }, { description: 'Villas & flats <b>in Dubai</b>' });
+
+  const res = await fetch(`${base}/f/${company.formKey}?source=instagram`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/html/);
+  const html = await res.text();
+  assert.ok(html.includes('<h1>Serverless Homes</h1>'));
+  assert.ok(html.includes('Villas &amp; flats &lt;b&gt;in Dubai&lt;/b&gt;'), 'description is escaped');
+  assert.ok(html.includes(`const FORM_URL = "/api/forms/${company.formKey}/leads"`));
+  assert.ok(html.includes('const SOURCE = "INSTAGRAM"'));
+
+  // Unknown or not-allowed sources fall back to WEBSITE.
+  for (const query of ['', '?source=email', '?source=<script>']) {
+    const page = await (await fetch(`${base}/f/${company.formKey}${query}`)).text();
+    assert.ok(page.includes('const SOURCE = "WEBSITE"'), query);
+  }
+});
+
+test('hosted form page escapes the company name', async () => {
+  await Company.updateOne({ _id: company._id }, { name: '</script><script>alert(1)</script>' });
+  const html = await (await fetch(`${base}/f/${company.formKey}`)).text();
+  assert.ok(!html.includes('<script>alert(1)'));
+  assert.ok(html.includes('&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;'));
+  await Company.updateOne({ _id: company._id }, { name: 'Serverless Homes' });
+});
+
+test('hosted form page: unknown or malformed form keys get a "not found" page', async () => {
+  for (const key of ['fk_doesnotexist123', 'not-a-key', 'fk_<x>']) {
+    const res = await fetch(`${base}/f/${encodeURIComponent(key)}`);
+    assert.equal(res.status, 404, key);
+    assert.match(await res.text(), /Form not found/);
+  }
+});
+
+test('a lead sent like the hosted page does arrives with its channel', async () => {
+  const res = await fetch(`${base}/api/forms/${company.formKey}/leads`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Insta Ines', phone: '+971505555555', source: 'INSTAGRAM', requirements: 'Saw your post' }),
+  });
+  assert.equal(res.status, 201);
+  const lead = await leadService.getLeadById(company._id, (await res.json()).data.id);
+  assert.equal(lead.source, 'INSTAGRAM');
+});
+
+test('settings include the form page link', async () => {
+  const { settingsView } = await import('../src/services/company.service.js');
+  const view = settingsView(company, 'https://example.test');
+  assert.equal(view.hostedFormUrl, `https://example.test/f/${company.formKey}`);
+});

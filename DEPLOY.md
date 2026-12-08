@@ -85,7 +85,7 @@ If you copied your local data in step 1, skip this step: your company and login 
 ## 6. Try it
 
 1. Open `https://<your-project>.vercel.app` and log in.
-2. **Settings:** put your own email in "New lead alerts", check the follow-up timing, and copy the website form code.
+2. **Settings:** put your own email in "New lead alerts", check the follow-up timing, and open **Your lead form link**. Share that link (Instagram bio, WhatsApp…), or copy the website form code. The links use `PUBLIC_BASE_URL`, so if they show `localhost`, set it and redeploy.
 3. Paste the form into a test page, or use **+ Add lead**, then follow [TESTING.md](TESTING.md) from step 6. Remember that follow-ups use your real timing (for example 1 day), not the 1 minute of demo mode.
 
 ---

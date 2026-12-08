@@ -403,4 +403,6 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .page-head h1 { margin: 0; }
 /* A link that looks like a button */
-a.button { display: inline-block; padding: 9px 16px; border-radius: 10px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+a.button { display: inline-block; text-align: center; padding: 9px 16px; border-radius: 10px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+a.button.secondary { background: var(--surface); border: 1px solid var(--border); color: var(--text); }
+.copy-line > span.small { flex-basis: 100%; color: var(--muted); margin-bottom: -4px; }

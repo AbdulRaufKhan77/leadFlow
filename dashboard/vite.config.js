@@ -14,6 +14,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '^/f/': BACKEND, // lead form page hosted by the backend (regex: not /favicon...)
       '/api': {
         target: BACKEND,
         changeOrigin: true,

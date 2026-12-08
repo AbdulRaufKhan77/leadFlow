@@ -32,6 +32,7 @@ export default function SettingsPage() {
       <h1>Settings</h1>
       {!isOwner && <p className="card note">Only the owner of {settings.name} can change these settings.</p>}
 
+      <FormLink url={settings.hostedFormUrl} />
       <SettingsForm settings={settings} aiEnabled={aiEnabled} readOnly={!isOwner} onSaved={saved} />
       <WebsiteForm formUrl={settings.formUrl} />
       {isOwner && <ApiKey />}
@@ -192,6 +193,45 @@ function toParts(minutes) {
 
 function toMinutes({ value, unit }) {
   return Math.round(Number(value) * { minutes: 1, hours: 60, days: 1440 }[unit]);
+}
+
+// ---------------------------------------------------------------------------
+// Lead form page hosted by LeadFlow: a link to share anywhere, no website needed.
+// ---------------------------------------------------------------------------
+
+// ?source=... lets Stats show which channel each lead came from.
+const CHANNELS = [
+  ['instagram', 'Instagram bio or story'],
+  ['facebook', 'Facebook page or post'],
+  ['whatsapp', 'WhatsApp status or chats'],
+  ['google_ads', 'Google Ads'],
+];
+
+function FormLink({ url }) {
+  return (
+    <section className="card">
+      <h2>🔗 Your lead form link</h2>
+      <p className="muted small">
+        A ready-made enquiry page with your business name. Share it anywhere: Instagram bio, WhatsApp, Facebook, a QR
+        code, an email signature. No website needed. Enquiries land here like any other lead.
+      </p>
+      <div className="copy-line">
+        <code>{url}</code>
+        <CopyButton text={url} label="Copy" />
+        <a className="button secondary" href={url} target="_blank" rel="noreferrer">Open</a>
+      </div>
+      <details className="more">
+        <summary>One link per channel, to see in Stats where leads come from</summary>
+        {CHANNELS.map(([source, text]) => (
+          <div key={source} className="copy-line">
+            <span className="small">{text}</span>
+            <code>{`${url}?source=${source}`}</code>
+            <CopyButton text={`${url}?source=${source}`} label="Copy" />
+          </div>
+        ))}
+      </details>
+    </section>
+  );
 }
 
 // ---------------------------------------------------------------------------
