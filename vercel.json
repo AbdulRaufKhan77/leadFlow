@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "npm ci --prefix backend --omit=dev && npm ci --prefix dashboard",
+  "installCommand": "npm ci --prefix backend --omit=dev && npm ci --prefix dashboard --include=dev",
   "buildCommand": "npm run build --prefix dashboard",
   "outputDirectory": "dashboard/dist",
   "functions": {
