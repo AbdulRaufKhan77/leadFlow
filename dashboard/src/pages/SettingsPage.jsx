@@ -38,8 +38,8 @@ export default function SettingsPage() {
       <SettingsForm settings={settings} aiEnabled={aiEnabled} readOnly={!isOwner} onSaved={saved} />
       {aiEnabled && aiUsage && <AiUsage usage={aiUsage} />}
       <Team isOwner={isOwner} currentUserId={user.id} />
-      <WebsiteForm formUrl={settings.formUrl} />
-      {isOwner && <ApiKey />}
+      {/* <WebsiteForm formUrl={settings.formUrl} /> */}
+      {/* {isOwner && <ApiKey />} */}
     </>
   );
 }
