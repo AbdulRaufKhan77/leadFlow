@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 
-// Pages reached from an email, logged in or not: forgot password, reset password, join a team.
-// They use the login page's card layout.
+// Sign-up, and the pages reached from an email (logged in or not): confirm email, forgot
+// password, reset password, join a team. They use the login page's card layout.
 
 const MIN_PASSWORD_LENGTH = 10;
 
@@ -31,7 +31,8 @@ function Card({ title, children }) {
 }
 
 // Asks for the new password twice. onSubmit(password) throws to show an error.
-function PasswordForm({ button, onSubmit }) {
+// `children`: more fields above the password (the sign-up form's).
+function PasswordForm({ button, busyText = 'Saving…', onSubmit, children }) {
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [error, setError] = useState('');
@@ -53,17 +54,113 @@ function PasswordForm({ button, onSubmit }) {
 
   return (
     <form onSubmit={submit}>
+      {children}
       <label>
-        New password <span className="hint">At least {MIN_PASSWORD_LENGTH} characters.</span>
-        <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
+        {children ? 'Password' : 'New password'} <span className="hint">At least {MIN_PASSWORD_LENGTH} characters.</span>
+        <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus={!children} />
       </label>
       <label>
         Repeat it
         <input type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} required />
       </label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="primary" disabled={busy}>{busy ? 'Saving…' : button}</button>
+      <button className="primary" disabled={busy}>{busy ? busyText : button}</button>
     </form>
+  );
+}
+
+export function SignupPage() {
+  const [companyName, setCompanyName] = useState('');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [sentTo, setSentTo] = useState('');
+
+  if (sentTo) {
+    return (
+      <Card title="Check your email">
+        <p role="status">
+          We sent a link to <strong>{sentTo}</strong>. Open it to confirm your email address. It works for 24 hours.
+        </p>
+        <p className="muted small">
+          Nothing there? Check your spam folder, or sign up again with the same email to get a new link.
+        </p>
+        <Link className="login-back" to="/">← LeadFlow home</Link>
+      </Card>
+    );
+  }
+
+  return (
+    <Card title="Create your LeadFlow account">
+      <p className="muted small">For business owners. Your team joins later through an invite from you.</p>
+      <PasswordForm
+        button="Create account"
+        busyText="Creating…"
+        onSubmit={async (password) => {
+          await api('/auth/signup', { method: 'POST', body: { companyName, name, email, password } });
+          setSentTo(email.trim());
+        }}
+      >
+        <label>
+          Business name
+          <input value={companyName} onChange={(e) => setCompanyName(e.target.value)} maxLength={100} autoComplete="organization" required autoFocus />
+        </label>
+        <label>
+          Your name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoComplete="name" required />
+        </label>
+        <label>
+          Email <span className="hint">You'll log in with it.</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+        </label>
+      </PasswordForm>
+      <p className="login-signup small">Already have an account? <Link to="/login">Log in</Link></p>
+      <Link className="login-back" to="/">← Back to home</Link>
+    </Card>
+  );
+}
+
+// Opened from the confirmation email. Confirms at once (no button to press).
+export function VerifyEmailPage() {
+  const token = useLinkToken();
+  const { signedIn } = useAuth();
+  const navigate = useNavigate();
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(token ? '' : 'This link is incomplete. Open it straight from the email.');
+  const started = useRef(false); // the link works once: don't send it twice (React dev mode runs effects twice)
+
+  useEffect(() => {
+    if (!token || started.current) return;
+    started.current = true;
+    api('/auth/verify-email', { method: 'POST', body: { token } })
+      .then((res) => {
+        if (res.data.status === 'active') {
+          signedIn({ data: res.data.user, demoMode: res.demoMode });
+          navigate('/', { replace: true });
+        } else {
+          setResult(res.data);
+        }
+      })
+      .catch((err) => setError(err.message));
+  }, [token, signedIn, navigate]);
+
+  if (error) {
+    return (
+      <Card title="Confirm your email">
+        <p className="error">{error}</p>
+        <Link className="login-back" to="/signup">Sign up again for a new link</Link>
+      </Card>
+    );
+  }
+  if (!result) return <div className="center muted">Confirming…</div>;
+
+  return (
+    <Card title="Email confirmed ✓">
+      <p role="status">
+        Thanks! <strong>{result.companyName}</strong> is now waiting for approval. We check new accounts by hand and
+        will email you as soon as yours is ready, usually within a day.
+      </p>
+      <Link className="login-back" to="/">← LeadFlow home</Link>
+    </Card>
   );
 }
 

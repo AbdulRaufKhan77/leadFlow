@@ -107,13 +107,15 @@ React 19 + Vite + React Router, plain JavaScript and plain CSS (no UI library). 
 
 | Page | What it's for |
 |---|---|
-| **Landing page** (`/`, logged out) | Public home page: what LeadFlow does, how it works, features, who it's for. Buttons: **Log in** (`/login`) and **Request access**, which opens an email to `VITE_CONTACT_EMAIL` (set at build time; without it the button is hidden). No sign-up yet |
+| **Landing page** (`/`, logged out) | Public home page: what LeadFlow does, how it works, features, who it's for. Buttons: **Create your account** (`/signup`) and **Log in** (`/login`) |
+| **Sign up** (`/signup`), **Confirm email** (`/verify-email`) | A business owner creates the company and their login. See [Sign-up](#sign-up) |
 | **Today** (`/`) | Who to talk to now: leads who **replied** to a follow-up, then **HOT** leads nobody has contacted, then everyone still waiting (oldest first). Plus 3 numbers for the last 7 days. Refreshes every 30s |
 | **Leads** (`/leads`) | All leads: search, filter by status and AI label, sort by newest or AI score. Filters are in the URL |
 | **Add lead** (`/leads/new`) | Add a lead by hand, e.g. someone who replied to your cold email, called, or walked in. It gets an AI score like any other lead. Follow-ups are optional per lead (off by default for email replies, since you're already talking) |
 | **Lead** (`/leads/:id`) | **Call / WhatsApp / Email** buttons open the app *and* record the contact (which stops follow-ups and moves a NEW lead to CONTACTED). Status, AI score and reason, follow-ups sent and the next one due, an on/off switch for follow-ups, notes, and the full history with who did what |
 | **Stats** (`/stats`) | New leads, typical response time, leads brought back by follow-ups, conversions, leads per day, AI labels, sources, statuses. 7 / 30 / 90 days |
 | **Settings** (`/settings`) | Your lead form link (one per channel), business name and description (for the AI), who gets new-lead alerts, follow-ups on/off and when (up to 3), ready-to-paste website form code, AI used this month, **Team** (invite by email, remove members, cancel invites), a new API key. Everyone sees it; only the owner can change it |
+| **Today: Get started** (owner only) | A checklist until it's done or hidden: describe your business, share your form link (ticked by the first lead), invite your team |
 | **Forgot password** (`/forgot-password`), **Reset password** (`/reset-password`), **Join team** (`/accept-invite`) | Opened from the emails. Work logged in or out. The link's token is removed from the address bar once the page reads it |
 
 ```
@@ -125,12 +127,12 @@ dashboard/src/
 ├── format.js           Dates, money, labels
 ├── styles.css          All styles (light + dark)
 ├── components/         Layout (top/bottom nav), LeadCard, Badges
-└── pages/              LandingPage, LoginPage, AccountPages (forgot/reset password, join team), HomePage, LeadsPage, AddLeadPage, LeadPage, StatsPage, SettingsPage
+└── pages/              LandingPage, LoginPage, AccountPages (sign up, confirm email, forgot/reset password, join team), HomePage, LeadsPage, AddLeadPage, LeadPage, StatsPage, SettingsPage
 ```
 
 ### Users and login
 
-Every user belongs to one **company** and only ever sees that company's leads, jobs and stats. There's no sign-up page yet: create a company and its owner from the terminal. The owner then invites the team from **Settings → Team** (`create-user` still works too):
+Every user belongs to one **company** and only ever sees that company's leads, jobs and stats. A business owner signs up on the website ([Sign-up](#sign-up)), or you create the company and owner from the terminal (active at once, no email confirmation). The owner then invites the team from **Settings → Team** (`create-user` still works too):
 
 ```bash
 cd backend
@@ -139,6 +141,25 @@ npm run create-user -- sara@sararealty.com "Sara Khan" member               # ad
 ```
 
 With more than one company, `create-user` asks for the company id as a last argument and lists the companies.
+
+#### Sign-up
+
+1. **Sign up** (`/signup`): business name, owner's name, email, password. This creates the company (status `pending`, AI limit `SIGNUP_AI_MONTHLY_LIMIT`, new-lead alerts to the owner) and its owner (`emailVerified: false`), and emails a confirmation link (24 hours). The page always says "check your email", so it can't be used to find out who has an account: an email that already has a login gets a "you already have a login" email instead, and signing up again before confirming sends a new link (no second company). 5 sign-ups per hour per IP.
+2. **Confirm** (`/verify-email`): the link confirms the email. `ADMIN_EMAIL` gets a "new sign-up" email with the approve command.
+3. **Approve** (you): until then the owner can't log in ("waiting for approval") and the company's form link and API don't work.
+
+```bash
+cd backend
+npm run approve-company                                  # list sign-ups waiting
+npm run approve-company -- <company id | owner email>    # approve; emails the owner a login link
+npm run approve-company -- --reject <company id | email> # delete a sign-up (company + login)
+```
+
+For the live site, run it against Atlas with the live address, so the email's link is right: `MONGODB_URI="<Atlas URI>" PUBLIC_BASE_URL=https://<your-site> npm run approve-company -- <id>`.
+
+`SIGNUP_REQUIRES_APPROVAL=false` skips step 3: the confirmation link logs the owner straight in. A company set back to `pending` in the database is logged out and its form stops.
+
+Members never sign up: they join through an owner's invite. A reset-password link also confirms the email.
 
 - Passwords are hashed with scrypt (built into Node). Minimum 10 characters.
 - Logging in sets an `httpOnly`, `SameSite=Lax` session cookie (30 days; `Secure` when `NODE_ENV=production`). The session is stored in MongoDB (`sessions`, token hashed) and logging out deletes it.
@@ -267,9 +288,11 @@ Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `
 | `POST` | `/leads/:id/notes` | `{ "text": "..." }` | `201 { data: lead }` |
 | `GET` | `/dashboard/attention` | | `200 { data: { replied, hot, waiting } }` |
 | `GET` | `/dashboard/stats` | `days` (1-365, default 7) | `200 { data: { totalLeads, bySource, byLabel, byStatus, medianResponseMinutes, recoveredByFollowUps, converted, perDay, ... } }` |
-| `POST` | `/auth/login` 🌐 | `{ "email", "password" }` | `200 { data: user }` + session cookie (`401 INVALID_LOGIN`) |
+| `POST` | `/auth/login` 🌐 | `{ "email", "password" }` | `200 { data: user }` + session cookie (`401 INVALID_LOGIN`; with the right password `403 EMAIL_NOT_VERIFIED` or `403 COMPANY_PENDING`) |
 | `POST` | `/auth/logout` 🌐 | | `204` |
 | `GET` | `/auth/me` | | `200 { data: user }` |
+| `POST` | `/auth/signup` 🌐 | `{ "companyName", "name", "email", "password" }` | `202`, always the same answer. See [Sign-up](#sign-up) |
+| `POST` | `/auth/verify-email` 🌐 | `{ "token" }` | `200 { data: { status: "pending", companyName } }`, or `{ status: "active", user }` + session cookie when approval is off (`400 INVALID_LINK`) |
 | `POST` | `/auth/forgot-password` 🌐 | `{ "email" }` | `202`, always the same answer. Emails a reset link if the account exists |
 | `POST` | `/auth/reset-password` 🌐 | `{ "token", "password" }` | `200 { data: { email } }` (`400 INVALID_LINK` when expired or used) |
 | `GET` | `/auth/invite` 🌐 | `token` | `200 { data: { email, name, companyName, invitedBy } }` (`400 INVALID_LINK`) |
@@ -474,6 +497,9 @@ These are for the whole server. Each company's own settings (name, description, 
 | `OPENAI_MODEL` | `gpt-5.4-mini` | Any chat model that supports JSON schema output |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Only change it to point at a fake or compatible server for testing |
 | `AI_MONTHLY_LIMIT` | `500` | AI calls (scores + follow-up emails) per company per month. `0` = no limit. See [AI scoring](#ai-scoring) |
+| `SIGNUP_AI_MONTHLY_LIMIT` | `100` | AI limit given to companies that sign up on the website (stored on the company, so raising it later is a database change) |
+| `SIGNUP_REQUIRES_APPROVAL` | `true` | `false` = new sign-ups work as soon as the email is confirmed |
+| `ADMIN_EMAIL` | (empty = log only) | Gets an email for each confirmed sign-up waiting for approval |
 | `BUSINESS_NAME`, `BUSINESS_DESCRIPTION` | | Starting name and description for the first company (`migrate:companies`) and the demo company (`demo:reset`) |
 | `FOLLOW_UP_DELAYS_MINUTES` | `1440,4320` | Starting follow-up delays for those companies, in minutes (1 and 3 days) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | empty = console | |
@@ -507,7 +533,7 @@ Known limits:
 cd backend && npm test
 ```
 
-Checks that companies can't see or change each other's leads, jobs and stats through any route, plus settings, serverless hosting, team invites, password reset and the monthly AI limit (`test/team.test.js`). Uses its own database (`leadflow_test`, wiped each run; override with `TEST_MONGODB_URI`, whose name must contain `test`).
+Checks that companies can't see or change each other's leads, jobs and stats through any route, plus settings, serverless hosting, team invites, password reset, the monthly AI limit (`test/team.test.js`) and sign-up (`test/signup.test.js`). Uses its own database (`leadflow_test`, wiped each run; override with `TEST_MONGODB_URI`, whose name must contain `test`).
 
 ### Test console (browser)
 

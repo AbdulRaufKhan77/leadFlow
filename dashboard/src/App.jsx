@@ -3,7 +3,7 @@ import { useAuth } from './auth.jsx';
 import Layout from './components/Layout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import LandingPage from './pages/LandingPage.jsx';
-import { AcceptInvitePage, ForgotPasswordPage, ResetPasswordPage } from './pages/AccountPages.jsx';
+import { AcceptInvitePage, ForgotPasswordPage, ResetPasswordPage, SignupPage, VerifyEmailPage } from './pages/AccountPages.jsx';
 import HomePage from './pages/HomePage.jsx';
 import LeadsPage from './pages/LeadsPage.jsx';
 import AddLeadPage from './pages/AddLeadPage.jsx';
@@ -12,7 +12,12 @@ import StatsPage from './pages/StatsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 
 // Pages opened from an email link: the same whether someone is logged in or not.
-const ACCOUNT_PAGES = { '/forgot-password': ForgotPasswordPage, '/reset-password': ResetPasswordPage, '/accept-invite': AcceptInvitePage };
+const ACCOUNT_PAGES = {
+  '/forgot-password': ForgotPasswordPage,
+  '/reset-password': ResetPasswordPage,
+  '/accept-invite': AcceptInvitePage,
+  '/verify-email': VerifyEmailPage,
+};
 
 export default function App() {
   const { user } = useAuth();
@@ -28,6 +33,7 @@ export default function App() {
     return (
       <Routes>
         <Route index element={<LandingPage />} />
+        <Route path="signup" element={<SignupPage />} />
         <Route path="*" element={<LoginPage />} />
       </Routes>
     );
@@ -36,6 +42,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="login" element={<Navigate to="/" replace />} />
+      <Route path="signup" element={<Navigate to="/" replace />} />
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
         <Route path="leads" element={<LeadsPage />} />

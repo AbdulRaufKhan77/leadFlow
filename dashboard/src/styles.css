@@ -492,3 +492,21 @@ button.link.danger { color: var(--hot); }
 .meter span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .meter span.high { background: var(--warm-solid); }
 .meter span.full { background: var(--hot-solid); }
+
+/* ---------- sign-up, getting started ---------- */
+.login-signup { margin: 14px 0 0; text-align: center; }
+.getting-started { border: 2px solid var(--accent-soft); }
+.gs-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.gs-head h2 { margin: 0 0 6px; }
+.getting-started ol { list-style: none; padding: 0; margin: 4px 0 0; }
+.getting-started li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.gs-check { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--border); display: grid; place-items: center; font-size: 13px; font-weight: 800; }
+.getting-started li.done .gs-check { background: var(--good-solid); border-color: var(--good-solid); color: #fff; }
+.getting-started li.done strong { text-decoration: line-through; color: var(--muted); }
+.gs-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 599px) {
+  .getting-started li { flex-wrap: wrap; }
+  .getting-started li .gs-text { flex-basis: calc(100% - 36px); }
+  .getting-started li .button { margin-left: 36px; }
+}

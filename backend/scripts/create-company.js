@@ -1,4 +1,5 @@
-// Creates a company and its owner's login (there's no public sign-up yet).
+// Creates a company and its owner's login by hand, active at once (no email confirmation or
+// approval, unlike the sign-up page).
 //
 //   npm run create-company -- "<company name>" <owner email> "<owner name>"
 //

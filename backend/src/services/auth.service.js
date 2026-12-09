@@ -40,8 +40,16 @@ const DUMMY_HASH = await hashPassword('dummy-password-for-timing');
 export async function login(email, password) {
   const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+passwordHash');
   const ok = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-  const company = user && (await Company.findById(user.companyId).select('name').lean());
+  const company = user && (await Company.findById(user.companyId).select('name status').lean());
   if (!user || !ok || !company) throw new AppError(401, 'INVALID_LOGIN', 'Invalid email or password');
+
+  // Only said after the right password, so these don't reveal anything to a stranger.
+  if (!user.emailVerified) {
+    throw new AppError(403, 'EMAIL_NOT_VERIFIED', 'Please confirm your email first: open the link we emailed you. No email? Sign up again with the same address to get a new link');
+  }
+  if (company.status === 'pending') {
+    throw new AppError(403, 'COMPANY_PENDING', "Your account is waiting for approval. We'll email you as soon as it's ready");
+  }
 
   return { user: publicUser(user, company), token: await createSession(user._id) };
 }
@@ -69,8 +77,8 @@ export async function userForToken(token) {
   if (!session) return null;
   const user = await User.findById(session.userId).lean();
   if (!user) return null;
-  const company = await Company.findById(user.companyId).select('name').lean();
-  return company ? publicUser(user, company) : null;
+  const company = await Company.findById(user.companyId).select('name status').lean();
+  return company && company.status !== 'pending' ? publicUser(user, company) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -97,20 +105,22 @@ export async function startPasswordReset(email) {
 export async function resetPassword(token, password) {
   const user = await User.findOneAndUpdate(
     { passwordResetHash: hashToken(token), passwordResetExpiresAt: { $gt: new Date() } },
-    { $set: { passwordHash: await hashPassword(password) }, $unset: { passwordResetHash: 1, passwordResetExpiresAt: 1 } },
+    // The link came by email, so it also proves the email address.
+    { $set: { passwordHash: await hashPassword(password), emailVerified: true }, $unset: { passwordResetHash: 1, passwordResetExpiresAt: 1 } },
   ).lean();
   if (!user) throw new AppError(400, 'INVALID_LINK', 'This link has expired or was already used. Ask for a new one');
   await Session.deleteMany({ userId: user._id });
   return { email: user.email };
 }
 
-export async function createUser({ companyId, email, name, password, role }) {
+// emailVerified: false only for website sign-ups (services/signup.service.js).
+export async function createUser({ companyId, email, name, password, role, emailVerified = true }) {
   if (password.length < MIN_PASSWORD_LENGTH) {
     throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
   }
   const company = await Company.findById(companyId).select('name').lean();
   if (!company) throw new Error(`Company ${companyId} not found`);
-  const user = await User.create({ companyId, email, name, role, passwordHash: await hashPassword(password) });
+  const user = await User.create({ companyId, email, name, role, emailVerified, passwordHash: await hashPassword(password) });
   return publicUser(user, company);
 }
 

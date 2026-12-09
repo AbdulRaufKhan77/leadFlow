@@ -3,10 +3,11 @@ import { z } from 'zod';
 import { env } from '../config/env.js';
 import { validate } from '../middleware/validation.middleware.js';
 import { requireAuth, readCookie, SESSION_COOKIE } from '../middleware/auth.middleware.js';
-import { linkRateLimit, loginRateLimit, resetEmailRateLimit } from '../middleware/rateLimit.middleware.js';
+import { linkRateLimit, loginRateLimit, resetEmailRateLimit, signupRateLimit } from '../middleware/rateLimit.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import * as authService from '../services/auth.service.js';
 import * as teamService from '../services/team.service.js';
+import * as signupService from '../services/signup.service.js';
 import { sendMailInBackground } from '../services/mail.service.js';
 
 // Dashboard login. The session token lives in an httpOnly cookie, so page JavaScript
@@ -81,6 +82,79 @@ router.post(
     res.json({ data: { email } });
   },
 );
+
+// POST /api/auth/signup { companyName, name, email, password } -> 202, always the same answer
+// (so it can't be used to find out who has an account). What happens is said by email:
+// a confirmation link, or "you already have a login".
+const signupBody = z.strictObject({
+  companyName: z.string().trim().min(1, 'Business name is required').max(100),
+  name: z.string().trim().min(1, 'Your name is required').max(100),
+  email: z.string().trim().toLowerCase().pipe(z.email({ message: 'Invalid email address' })),
+  password: newPassword,
+});
+
+router.post('/signup', signupRateLimit, validate({ body: signupBody }), async (req, res) => {
+  const result = await signupService.signUp(req.validated.body);
+  const { user } = result;
+
+  if (result.kind === 'exists') {
+    sendMailInBackground({
+      to: user.email,
+      subject: 'You already have a LeadFlow login',
+      text: [
+        `Hi ${user.name},`,
+        '',
+        'Someone (hopefully you) tried to sign up to LeadFlow with this email, but it already has a login.',
+        `Log in: ${env.publicBaseUrl}/login`,
+        `Forgot your password? ${env.publicBaseUrl}/forgot-password`,
+        '',
+        "If this wasn't you, you can ignore this email. Nothing has changed.",
+      ].join('\n'),
+    });
+  } else {
+    sendMailInBackground({
+      to: user.email,
+      subject: 'Confirm your email for LeadFlow',
+      text: [
+        `Hi ${user.name},`,
+        '',
+        'Thanks for signing up to LeadFlow. Please confirm your email address:',
+        `${env.publicBaseUrl}/verify-email?token=${result.token}`,
+        '',
+        `The link works for ${signupService.VERIFY_LINK_HOURS} hours.`,
+        "If you didn't sign up, ignore this email and no account will be created.",
+      ].join('\n'),
+    });
+  }
+
+  res.status(202).json({ data: { message: 'Check your email: we sent you a link to confirm your address.' } });
+});
+
+// POST /api/auth/verify-email { token } -> { data: { status, user? } }
+//   status 'active': logged in (cookie set), user is returned
+//   status 'pending': confirmed, but the account waits for the LeadFlow admin's approval
+router.post('/verify-email', linkRateLimit, validate({ body: z.strictObject({ token: linkToken }) }), async (req, res) => {
+  const { user, company } = await signupService.verifyEmail(req.validated.body.token);
+
+  if (company.status === 'pending') {
+    const notice = [
+      `New LeadFlow sign-up waiting for approval:`,
+      '',
+      `Company: ${company.name}`,
+      `Owner:   ${user.name} <${user.email}>`,
+      '',
+      `Approve: npm run approve-company -- ${company._id}`,
+      `Reject:  npm run approve-company -- --reject ${company._id}`,
+    ].join('\n');
+    console.log(`[signup] ${company.name} (${company._id}) confirmed its email and is waiting for approval`);
+    if (env.adminEmail) sendMailInBackground({ to: env.adminEmail, subject: `New sign-up: ${company.name}`, text: notice });
+    return res.json({ data: { status: 'pending', companyName: company.name } });
+  }
+
+  const token = await authService.createSession(user._id);
+  setSessionCookie(res, token);
+  res.json({ data: { status: 'active', user: await authService.userForToken(token) }, demoMode: env.demoMode });
+});
 
 // GET /api/auth/invite?token=... -> who invited whom, for the "join" page
 router.get('/invite', linkRateLimit, validate({ query: z.strictObject({ token: linkToken }) }), async (req, res) => {

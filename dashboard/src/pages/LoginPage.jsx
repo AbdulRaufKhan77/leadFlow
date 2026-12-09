@@ -37,6 +37,7 @@ export default function LoginPage() {
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
+        <p className="login-signup small">New to LeadFlow? <Link to="/signup">Create an account</Link></p>
         <div className="login-links">
           <Link to="/">← Back to home</Link>
           <Link to="/forgot-password">Forgot password?</Link>

@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { api } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import LeadCard, { repliedNote } from '../components/LeadCard.jsx';
+import GettingStarted from '../components/GettingStarted.jsx';
 import { duration } from '../format.js';
 
 const REFRESH_MS = 10_000; // new leads show up within 10 seconds
@@ -46,6 +47,8 @@ export default function HomePage() {
         <h1>Hi {user.name.split(' ')[0]}</h1>
         <Link to="/leads/new" className="button primary">+ Add lead</Link>
       </div>
+
+      {user.role === 'owner' && <GettingStarted user={user} />}
 
       {stats && (
         <div className="tiles">

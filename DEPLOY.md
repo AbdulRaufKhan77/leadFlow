@@ -50,10 +50,12 @@ Pick one:
 | `TRUST_PROXY` | `true` |
 | `MONGODB_URI` | The Atlas connection string from step 1 |
 | `PUBLIC_BASE_URL` | `https://<your-project>.vercel.app`. Fill it in after the first deploy if you don't know it yet |
-| `VITE_CONTACT_EMAIL` | Optional. The email the landing page's **Request access** button opens. Used at build time, so redeploy after changing it. Without it the button is hidden |
 | `CRON_SECRET` | A long random string, e.g. from `openssl rand -hex 32` |
 | `OPENAI_API_KEY` | Your OpenAI key (the account needs credits) |
 | `AI_MONTHLY_LIMIT` | Optional. AI calls per company per month, default `500` (`0` = no limit) |
+| `ADMIN_EMAIL` | Your email: you get a message for each new sign-up waiting for approval |
+| `SIGNUP_AI_MONTHLY_LIMIT` | Optional. AI limit for companies that sign up, default `100` |
+| `SIGNUP_REQUIRES_APPROVAL` | Optional. Default `true`; `false` lets sign-ups in as soon as they confirm their email |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | Gmail: `smtp.gmail.com` / `465` / `true` |
 | `SMTP_USER` / `SMTP_PASS` | Your Gmail address / the App Password |
 | `MAIL_FROM` | `LeadFlow <your-address@gmail.com>`. It must be the address you log in with |
@@ -74,6 +76,16 @@ MONGODB_URI="<your Atlas connection string>" npm run create-company -- "Your Com
 It asks for a password and prints the form key and the API key. Copy the API key now, because it's shown only once.
 
 If you copied your local data in step 1, skip this step: your company and login are already there.
+
+**New sign-ups** (from the website's **Create your account**) wait for you. When `ADMIN_EMAIL` gets a "New sign-up" email, approve it from your computer:
+
+```bash
+cd backend
+MONGODB_URI="<Atlas URI>" PUBLIC_BASE_URL=https://<your-project>.vercel.app npm run approve-company            # list
+MONGODB_URI="<Atlas URI>" PUBLIC_BASE_URL=https://<your-project>.vercel.app npm run approve-company -- <id>    # approve
+```
+
+Approving emails the owner a login link. `-- --reject <id>` deletes a sign-up instead.
 
 ## 5. Scheduler: cron-job.org (free, every minute)
 

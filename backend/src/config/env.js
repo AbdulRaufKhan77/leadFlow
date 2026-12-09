@@ -50,6 +50,13 @@ export const env = {
   // Most AI calls (scores + follow-up emails) per company per month. 0 = no limit.
   // A company's own aiMonthlyLimit (set in the database) overrides it.
   aiMonthlyLimit: Number(process.env.AI_MONTHLY_LIMIT || 500),
+
+  // Sign-up page (/signup). New companies start with a smaller AI limit until you raise it.
+  signupAiMonthlyLimit: Number(process.env.SIGNUP_AI_MONTHLY_LIMIT || 100),
+  // true (default): a new company waits until you approve it (npm run approve-company).
+  signupRequiresApproval: process.env.SIGNUP_REQUIRES_APPROVAL !== 'false',
+  // Gets an email for every new sign-up. Empty = only the server log says so.
+  adminEmail: process.env.ADMIN_EMAIL || '',
   // Starting values for a company's settings, used by `npm run migrate:companies` (your first
   // company) and `npm run demo:reset` (the demo company). After that, each company changes its
   // own on the dashboard's Settings page; these are not read while the server runs.
@@ -101,6 +108,10 @@ function parseNumberList(text) {
 
 if (!Number.isInteger(env.aiMonthlyLimit) || env.aiMonthlyLimit < 0) {
   throw new Error('AI_MONTHLY_LIMIT must be a whole number >= 0 (0 = no limit)');
+}
+
+if (!Number.isInteger(env.signupAiMonthlyLimit) || env.signupAiMonthlyLimit < 0) {
+  throw new Error('SIGNUP_AI_MONTHLY_LIMIT must be a whole number >= 0 (0 = no limit)');
 }
 
 if (!Number.isFinite(env.duplicateWindowHours) || env.duplicateWindowHours < 0) {

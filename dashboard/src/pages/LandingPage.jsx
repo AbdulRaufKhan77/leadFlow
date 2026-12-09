@@ -1,12 +1,6 @@
 import { Link } from 'react-router';
 
 // Public home page at / for visitors who are not logged in.
-// No sign-up yet: "Request access" opens an email to VITE_CONTACT_EMAIL (set at build time).
-// Without that variable the button is hidden and only "Log in" shows.
-const CONTACT_EMAIL = import.meta.env.VITE_CONTACT_EMAIL || '';
-const accessLink = CONTACT_EMAIL
-  ? `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('LeadFlow access request')}`
-  : '';
 
 const PROBLEMS = [
   'Leads come from Instagram, Facebook, WhatsApp and Google Ads, and end up in five different places.',
@@ -56,8 +50,8 @@ function LeadPreview() {
 function Actions({ center }) {
   return (
     <div className={center ? 'lp-actions lp-center' : 'lp-actions'}>
-      {accessLink && <a className="button primary lp-big" href={accessLink}>Request access</a>}
-      <Link className={`button ${accessLink ? 'secondary' : 'primary'} lp-big`} to="/login">Log in</Link>
+      <Link className="button primary lp-big" to="/signup">Create your account</Link>
+      <Link className="button secondary lp-big" to="/login">Log in</Link>
     </div>
   );
 }

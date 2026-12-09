@@ -17,6 +17,13 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: USER_ROLES, default: 'member' },
     lastLoginAt: { type: Date },
+    // false only for someone who signed up on the website and hasn't clicked the link in the
+    // confirmation email yet. Users created any other way have proven their email (invite link)
+    // or were set up by the admin.
+    emailVerified: { type: Boolean, default: true },
+    // SHA-256 of the confirmation email's token, valid until emailVerificationExpiresAt.
+    emailVerificationHash: { type: String, select: false },
+    emailVerificationExpiresAt: { type: Date, select: false },
     // "Forgot password": SHA-256 of the emailed reset token, valid until passwordResetExpiresAt.
     // Only the newest link works; it's cleared once used.
     passwordResetHash: { type: String, select: false },

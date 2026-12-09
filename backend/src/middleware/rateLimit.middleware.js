@@ -60,3 +60,10 @@ export const linkRateLimit = createRateLimit({
   windowMinutes: 15,
   message: 'Too many attempts.',
 });
+
+// Sign-ups: each one creates a company and sends an email.
+export const signupRateLimit = createRateLimit({
+  max: 5,
+  windowMinutes: 60,
+  message: 'Too many sign-ups from this address.',
+});

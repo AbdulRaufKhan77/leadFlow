@@ -48,15 +48,15 @@ export async function rotateApiKey(companyId) {
   return apiKey;
 }
 
-// The company behind a website form, or null.
+// The company behind a website form, or null. A company waiting for approval has no working form.
 export function companyForFormKey(formKey) {
-  return Company.findOne({ formKey }).lean();
+  return Company.findOne({ formKey, status: { $ne: 'pending' } }).lean();
 }
 
 // The company an API key belongs to, or null. Looking up the hash (not the key) means the
 // database never compares the secret itself, so there's no timing leak to worry about.
 export function companyForApiKey(apiKey) {
-  return Company.findOne({ apiKeyHash: hashApiKey(apiKey) }).lean();
+  return Company.findOne({ apiKeyHash: hashApiKey(apiKey), status: { $ne: 'pending' } }).lean();
 }
 
 export function hashApiKey(apiKey) {
