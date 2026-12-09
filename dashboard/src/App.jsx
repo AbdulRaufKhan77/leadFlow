@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router';
 import { useAuth } from './auth.jsx';
 import Layout from './components/Layout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import LandingPage from './pages/LandingPage.jsx';
 import HomePage from './pages/HomePage.jsx';
 import LeadsPage from './pages/LeadsPage.jsx';
 import AddLeadPage from './pages/AddLeadPage.jsx';
@@ -13,10 +14,20 @@ export default function App() {
   const { user } = useAuth();
 
   if (user === undefined) return <div className="center muted">Loading…</div>;
-  if (user === null) return <LoginPage />;
+  // Logged out: the landing page at /, and the login form everywhere else, so a link to
+  // /leads/... still opens that lead right after logging in.
+  if (user === null) {
+    return (
+      <Routes>
+        <Route index element={<LandingPage />} />
+        <Route path="*" element={<LoginPage />} />
+      </Routes>
+    );
+  }
 
   return (
     <Routes>
+      <Route path="login" element={<Navigate to="/" replace />} />
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
         <Route path="leads" element={<LeadsPage />} />

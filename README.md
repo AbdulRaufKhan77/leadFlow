@@ -107,6 +107,7 @@ React 19 + Vite + React Router, plain JavaScript and plain CSS (no UI library). 
 
 | Page | What it's for |
 |---|---|
+| **Landing page** (`/`, logged out) | Public home page: what LeadFlow does, how it works, features, who it's for. Buttons: **Log in** (`/login`) and **Request access**, which opens an email to `VITE_CONTACT_EMAIL` (set at build time; without it the button is hidden). No sign-up yet |
 | **Today** (`/`) | Who to talk to now: leads who **replied** to a follow-up, then **HOT** leads nobody has contacted, then everyone still waiting (oldest first). Plus 3 numbers for the last 7 days. Refreshes every 30s |
 | **Leads** (`/leads`) | All leads: search, filter by status and AI label, sort by newest or AI score. Filters are in the URL |
 | **Add lead** (`/leads/new`) | Add a lead by hand, e.g. someone who replied to your cold email, called, or walked in. It gets an AI score like any other lead. Follow-ups are optional per lead (off by default for email replies, since you're already talking) |
@@ -123,7 +124,7 @@ dashboard/src/
 ├── format.js           Dates, money, labels
 ├── styles.css          All styles (light + dark)
 ├── components/         Layout (top/bottom nav), LeadCard, Badges
-└── pages/              LoginPage, HomePage, LeadsPage, AddLeadPage, LeadPage, StatsPage, SettingsPage
+└── pages/              LandingPage, LoginPage, HomePage, LeadsPage, AddLeadPage, LeadPage, StatsPage, SettingsPage
 ```
 
 ### Users and login

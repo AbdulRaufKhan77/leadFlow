@@ -50,6 +50,7 @@ Pick one:
 | `TRUST_PROXY` | `true` |
 | `MONGODB_URI` | The Atlas connection string from step 1 |
 | `PUBLIC_BASE_URL` | `https://<your-project>.vercel.app`. Fill it in after the first deploy if you don't know it yet |
+| `VITE_CONTACT_EMAIL` | Optional. The email the landing page's **Request access** button opens. Used at build time, so redeploy after changing it. Without it the button is hidden |
 | `CRON_SECRET` | A long random string, e.g. from `openssl rand -hex 32` |
 | `OPENAI_API_KEY` | Your OpenAI key (the account needs credits) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | Gmail: `smtp.gmail.com` / `465` / `true` |
