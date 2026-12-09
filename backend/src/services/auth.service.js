@@ -43,14 +43,19 @@ export async function login(email, password) {
   const company = user && (await Company.findById(user.companyId).select('name').lean());
   if (!user || !ok || !company) throw new AppError(401, 'INVALID_LOGIN', 'Invalid email or password');
 
-  const token = randomBytes(32).toString('base64url');
+  return { user: publicUser(user, company), token: await createSession(user._id) };
+}
+
+// Logs a user in: returns the token for the session cookie.
+export async function createSession(userId) {
+  const token = newToken();
   await Session.create({
     tokenHash: hashToken(token),
-    userId: user._id,
+    userId,
     expiresAt: new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000),
   });
-  await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
-  return { user: publicUser(user, company), token };
+  await User.updateOne({ _id: userId }, { $set: { lastLoginAt: new Date() } });
+  return token;
 }
 
 export async function logout(token) {
@@ -68,6 +73,37 @@ export async function userForToken(token) {
   return company ? publicUser(user, company) : null;
 }
 
+// ---------------------------------------------------------------------------
+// Forgot password
+// ---------------------------------------------------------------------------
+
+export const RESET_LINK_MINUTES = 60;
+
+// Returns { user, token } to email, or null when no user has this email.
+// A new link replaces the previous one.
+export async function startPasswordReset(email) {
+  const user = await User.findOne({ email: email.trim().toLowerCase() }).lean();
+  if (!user) return null;
+  const token = newToken();
+  await User.updateOne(
+    { _id: user._id },
+    { $set: { passwordResetHash: hashToken(token), passwordResetExpiresAt: new Date(Date.now() + RESET_LINK_MINUTES * 60_000) } },
+  );
+  return { user, token };
+}
+
+// Sets the new password, uses up the link, and logs the user out everywhere (whoever knew the
+// old password is logged out too).
+export async function resetPassword(token, password) {
+  const user = await User.findOneAndUpdate(
+    { passwordResetHash: hashToken(token), passwordResetExpiresAt: { $gt: new Date() } },
+    { $set: { passwordHash: await hashPassword(password) }, $unset: { passwordResetHash: 1, passwordResetExpiresAt: 1 } },
+  ).lean();
+  if (!user) throw new AppError(400, 'INVALID_LINK', 'This link has expired or was already used. Ask for a new one');
+  await Session.deleteMany({ userId: user._id });
+  return { email: user.email };
+}
+
 export async function createUser({ companyId, email, name, password, role }) {
   if (password.length < MIN_PASSWORD_LENGTH) {
     throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
@@ -78,12 +114,16 @@ export async function createUser({ companyId, email, name, password, role }) {
   return publicUser(user, company);
 }
 
-function hashToken(token) {
+export function newToken() {
+  return randomBytes(32).toString('base64url');
+}
+
+export function hashToken(token) {
   return createHash('sha256').update(token).digest('hex');
 }
 
 // What the API and dashboard know about the logged-in user. companyId scopes every query.
-function publicUser(user, company) {
+export function publicUser(user, company) {
   return {
     id: String(user._id),
     name: user.name,

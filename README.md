@@ -113,7 +113,8 @@ React 19 + Vite + React Router, plain JavaScript and plain CSS (no UI library). 
 | **Add lead** (`/leads/new`) | Add a lead by hand, e.g. someone who replied to your cold email, called, or walked in. It gets an AI score like any other lead. Follow-ups are optional per lead (off by default for email replies, since you're already talking) |
 | **Lead** (`/leads/:id`) | **Call / WhatsApp / Email** buttons open the app *and* record the contact (which stops follow-ups and moves a NEW lead to CONTACTED). Status, AI score and reason, follow-ups sent and the next one due, an on/off switch for follow-ups, notes, and the full history with who did what |
 | **Stats** (`/stats`) | New leads, typical response time, leads brought back by follow-ups, conversions, leads per day, AI labels, sources, statuses. 7 / 30 / 90 days |
-| **Settings** (`/settings`) | Your lead form link (one per channel), business name and description (for the AI), who gets new-lead alerts, follow-ups on/off and when (up to 3), ready-to-paste website form code, a new API key. Everyone sees it; only the owner can change it |
+| **Settings** (`/settings`) | Your lead form link (one per channel), business name and description (for the AI), who gets new-lead alerts, follow-ups on/off and when (up to 3), ready-to-paste website form code, AI used this month, **Team** (invite by email, remove members, cancel invites), a new API key. Everyone sees it; only the owner can change it |
+| **Forgot password** (`/forgot-password`), **Reset password** (`/reset-password`), **Join team** (`/accept-invite`) | Opened from the emails. Work logged in or out. The link's token is removed from the address bar once the page reads it |
 
 ```
 dashboard/src/
@@ -124,12 +125,12 @@ dashboard/src/
 ├── format.js           Dates, money, labels
 ├── styles.css          All styles (light + dark)
 ├── components/         Layout (top/bottom nav), LeadCard, Badges
-└── pages/              LandingPage, LoginPage, HomePage, LeadsPage, AddLeadPage, LeadPage, StatsPage, SettingsPage
+└── pages/              LandingPage, LoginPage, AccountPages (forgot/reset password, join team), HomePage, LeadsPage, AddLeadPage, LeadPage, StatsPage, SettingsPage
 ```
 
 ### Users and login
 
-Every user belongs to one **company** and only ever sees that company's leads, jobs and stats. There's no sign-up page yet; create companies and users from the terminal:
+Every user belongs to one **company** and only ever sees that company's leads, jobs and stats. There's no sign-up page yet: create a company and its owner from the terminal. The owner then invites the team from **Settings → Team** (`create-user` still works too):
 
 ```bash
 cd backend
@@ -143,6 +144,8 @@ With more than one company, `create-user` asks for the company id as a last argu
 - Logging in sets an `httpOnly`, `SameSite=Lax` session cookie (30 days; `Secure` when `NODE_ENV=production`). The session is stored in MongoDB (`sessions`, token hashed) and logging out deletes it.
 - Change requests sent with the cookie must come from our own origin (CSRF check), otherwise `403`.
 - Login is rate limited to 10 attempts per 15 minutes per IP. A wrong email and a wrong password get the same answer.
+- **Team invites** (owner only): the invite email has a link that works for 7 days and only once. The invited person picks their own password and is logged in. Inviting the same email again replaces the old link. The owner also gets the link on screen, to send it another way if the email doesn't arrive. Removing a member logs them out at once; the owner can't be removed.
+- **Forgot password**: the answer is the same whether or not the email has an account, and the email is sent after the response, so neither the message nor the timing tells. The link works for 1 hour and only once; asking again replaces it. Setting a new password logs the user out everywhere. 5 requests per 15 minutes per IP; using links is limited to 20 per 15 minutes.
 - Scripts and Postman can use the company's API key (`X-API-Key` header) instead of logging in. It only gives access to that company.
 
 ## Backend
@@ -259,7 +262,7 @@ Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `
 | `GET` | `/leads/:id` | | `200 { data: lead }` |
 | `PATCH` | `/leads/:id` | any of: `name` `email` `phone` `source` `businessType` `requirements` `budget` `priority` `assignedTo` `lastContactedAt` | `200 { data: lead }` |
 | `PATCH` | `/leads/:id/status` | `{ "status": "CONTACTED" }` | `200 { data: lead }` |
-| `POST` | `/leads/:id/score` | | `202` queues a new AI score (`409 AI_DISABLED` without an OpenAI key) |
+| `POST` | `/leads/:id/score` | | `202` queues a new AI score, or returns the one already waiting (no duplicates). `409 AI_DISABLED` without an OpenAI key, `429 AI_LIMIT_REACHED` when the monthly AI limit is used up |
 | `POST` | `/leads/:id/contact` | `{ "channel": "CALL" }` (`CALL` `WHATSAPP` `EMAIL` `MEETING` `OTHER`), optional `note` | `200` records the contact; NEW → CONTACTED |
 | `POST` | `/leads/:id/notes` | `{ "text": "..." }` | `201 { data: lead }` |
 | `GET` | `/dashboard/attention` | | `200 { data: { replied, hot, waiting } }` |
@@ -267,7 +270,15 @@ Base URL: `http://localhost:5000/api`. Successful responses wrap the result in `
 | `POST` | `/auth/login` 🌐 | `{ "email", "password" }` | `200 { data: user }` + session cookie (`401 INVALID_LOGIN`) |
 | `POST` | `/auth/logout` 🌐 | | `204` |
 | `GET` | `/auth/me` | | `200 { data: user }` |
-| `GET` | `/settings` | | `200 { data: { name, description, salesEmails, followUpsEnabled, followUpDelaysMinutes, formKey, formUrl }, aiEnabled }` |
+| `POST` | `/auth/forgot-password` 🌐 | `{ "email" }` | `202`, always the same answer. Emails a reset link if the account exists |
+| `POST` | `/auth/reset-password` 🌐 | `{ "token", "password" }` | `200 { data: { email } }` (`400 INVALID_LINK` when expired or used) |
+| `GET` | `/auth/invite` 🌐 | `token` | `200 { data: { email, name, companyName, invitedBy } }` (`400 INVALID_LINK`) |
+| `POST` | `/auth/accept-invite` 🌐 | `{ "token", "password" }` | `201 { data: user }` + session cookie |
+| `GET` | `/team` | | `200 { data: { members, invites } }` (invites: owner only) |
+| `POST` | `/team/invites` | `{ "email", "name" }` (owner only) | `201 { data: { invite, inviteUrl, emailSent } }` (`409 EMAIL_TAKEN`) |
+| `DELETE` | `/team/invites/:id` | (owner only) | `204` |
+| `DELETE` | `/team/members/:id` | (owner only) | `204` (`409 CANNOT_REMOVE_OWNER`) |
+| `GET` | `/settings` | | `200 { data: { name, description, salesEmails, followUpsEnabled, followUpDelaysMinutes, formKey, formUrl, hostedFormUrl }, aiEnabled, aiUsage: { used, limit, month } }` |
 | `PATCH` | `/settings` | any of those fields except `formKey`/`formUrl` (owner only) | `200`, same shape. Up to 5 emails and 3 follow-ups, in increasing order, each ≤ 30 days |
 | `POST` | `/settings/api-key` | (owner only) | `200 { data: { apiKey } }`: shown once; the old key stops working |
 | `GET` | `/automation-events` | `page`, `limit`, `status`, `leadId` | `200 { data: [...], pagination }` |
@@ -384,6 +395,8 @@ OpenAI returns a score from 0 to 100 and a one-sentence reason. The label comes 
 
 Missing information lowers the score. It's AI judgment guided by these rules, not yet learned from real sales outcomes.
 
+**Monthly AI limit.** Each company can make `AI_MONTHLY_LIMIT` AI calls per calendar month (UTC, default 500; each score or follow-up email is one), so one account can't run up the OpenAI bill. Over the limit, score and follow-up jobs finish as `skipped: monthly AI limit reached` and "Score again" answers `429`. A failed call doesn't count. Settings shows the usage. To give one company a different limit, set `aiMonthlyLimit` on its document in the `companies` collection (0 = no limit). Counts live in `aiusages`, one document per company per month.
+
 ### Follow-ups
 
 A follow-up is **skipped** (job done, `result: "skipped: …"`) when the lead:
@@ -460,6 +473,7 @@ These are for the whole server. Each company's own settings (name, description, 
 | `OPENAI_API_KEY` | (empty) | Empty = AI off: no score or follow-up jobs are created |
 | `OPENAI_MODEL` | `gpt-5.4-mini` | Any chat model that supports JSON schema output |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Only change it to point at a fake or compatible server for testing |
+| `AI_MONTHLY_LIMIT` | `500` | AI calls (scores + follow-up emails) per company per month. `0` = no limit. See [AI scoring](#ai-scoring) |
 | `BUSINESS_NAME`, `BUSINESS_DESCRIPTION` | | Starting name and description for the first company (`migrate:companies`) and the demo company (`demo:reset`) |
 | `FOLLOW_UP_DELAYS_MINUTES` | `1440,4320` | Starting follow-up delays for those companies, in minutes (1 and 3 days) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | empty = console | |
@@ -493,7 +507,7 @@ Known limits:
 cd backend && npm test
 ```
 
-Checks that companies can't see or change each other's leads, jobs and stats through any route. Uses its own database (`leadflow_test`, wiped each run; override with `TEST_MONGODB_URI`, whose name must contain `test`).
+Checks that companies can't see or change each other's leads, jobs and stats through any route, plus settings, serverless hosting, team invites, password reset and the monthly AI limit (`test/team.test.js`). Uses its own database (`leadflow_test`, wiped each run; override with `TEST_MONGODB_URI`, whose name must contain `test`).
 
 ### Test console (browser)
 

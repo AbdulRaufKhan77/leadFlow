@@ -8,6 +8,7 @@ export default function SettingsPage() {
   const isOwner = user.role === 'owner';
   const [settings, setSettings] = useState(null);
   const [aiEnabled, setAiEnabled] = useState(true);
+  const [aiUsage, setAiUsage] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -15,6 +16,7 @@ export default function SettingsPage() {
       .then((res) => {
         setSettings(res.data);
         setAiEnabled(res.aiEnabled);
+        setAiUsage(res.aiUsage);
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -34,6 +36,8 @@ export default function SettingsPage() {
 
       <FormLink url={settings.hostedFormUrl} />
       <SettingsForm settings={settings} aiEnabled={aiEnabled} readOnly={!isOwner} onSaved={saved} />
+      {aiEnabled && aiUsage && <AiUsage usage={aiUsage} />}
+      <Team isOwner={isOwner} currentUserId={user.id} />
       <WebsiteForm formUrl={settings.formUrl} />
       {isOwner && <ApiKey />}
     </>
@@ -193,6 +197,157 @@ function toParts(minutes) {
 
 function toMinutes({ value, unit }) {
   return Math.round(Number(value) * { minutes: 1, hours: 60, days: 1440 }[unit]);
+}
+
+// ---------------------------------------------------------------------------
+// AI used this month (scores + follow-up emails), against the company's monthly limit.
+// ---------------------------------------------------------------------------
+
+function AiUsage({ usage }) {
+  const { used, limit } = usage;
+  const percent = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const month = new Date(`${usage.month}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', timeZone: 'UTC' });
+  return (
+    <section className="card">
+      <h2>🤖 AI this month</h2>
+      {limit ? (
+        <>
+          <p className="small">
+            <strong>{used.toLocaleString()}</strong> of {limit.toLocaleString()} AI actions used in {month}{' '}
+            <span className="muted">(each score or follow-up email is one)</span>
+          </p>
+          <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={limit} aria-valuenow={used} aria-label="AI actions used this month">
+            <span style={{ width: `${percent}%` }} className={percent >= 100 ? 'full' : percent >= 80 ? 'high' : ''} />
+          </div>
+          {used >= limit && (
+            <p className="small warn">
+              The limit is reached: new leads aren't scored and no follow-ups are written until next month.
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="small"><strong>{used.toLocaleString()}</strong> AI actions used in {month}. No monthly limit.</p>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Team: who can log in. The owner invites by email and can remove members.
+// ---------------------------------------------------------------------------
+
+function Team({ isOwner, currentUserId }) {
+  const [team, setTeam] = useState(null);
+  const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(null); // { email, inviteUrl, emailSent }
+
+  const load = () => api('/team').then((res) => setTeam(res.data)).catch((err) => setError(err.message));
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function invite(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    setSent(null);
+    try {
+      const res = await api('/team/invites', { method: 'POST', body: { name, email } });
+      setSent({ email: res.data.invite.email, inviteUrl: res.data.inviteUrl, emailSent: res.data.emailSent });
+      setName('');
+      setEmail('');
+      await load();
+    } catch (err) {
+      setError(err.details?.map((d) => d.message).join('\n') || err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(path, question) {
+    if (!window.confirm(question)) return;
+    setError('');
+    try {
+      await api(path, { method: 'DELETE' });
+      setSent(null);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>👥 Team</h2>
+      <p className="muted small">
+        Everyone here can log in and work your leads. {isOwner ? 'Only you, the owner, can change settings and the team.' : ''}
+      </p>
+      {!team ? (
+        <p className="muted small">{error || 'Loading…'}</p>
+      ) : (
+        <ul className="team-list">
+          {team.members.map((m) => (
+            <li key={m.id}>
+              <span className="team-who">
+                <span>
+                  <strong>{m.name}</strong>
+                  {m.id === currentUserId && <span className="muted"> (you)</span>}
+                </span>
+                <span className="muted small">{m.email}</span>
+              </span>
+              <span className="badge">{m.role === 'owner' ? 'Owner' : 'Member'}</span>
+              {isOwner && m.role !== 'owner' && (
+                <button type="button" className="link danger" onClick={() => remove(`/team/members/${m.id}`, `Remove ${m.name}? They are logged out right away.`)}>
+                  Remove
+                </button>
+              )}
+            </li>
+          ))}
+          {team.invites.map((i) => (
+            <li key={i.id}>
+              <span className="team-who">
+                <strong>{i.name}</strong>
+                <span className="muted small">{i.email}</span>
+              </span>
+              <span className="badge pending-badge">Invited</span>
+              <button type="button" className="link danger" onClick={() => remove(`/team/invites/${i.id}`, `Cancel the invite for ${i.email}? The link stops working.`)}>
+                Cancel
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {isOwner && (
+        <form className="invite-form" onSubmit={invite}>
+          <h3>Invite a teammate</h3>
+          <div className="invite-fields">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Name" maxLength={100} required />
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" aria-label="Email" required />
+            <button className="primary" disabled={busy}>{busy ? 'Sending…' : 'Send invite'}</button>
+          </div>
+          <p className="muted small">They get an email with a link to choose their password. The link works for 7 days.</p>
+        </form>
+      )}
+
+      {sent && (
+        <div className="invite-sent" role="status">
+          <p className="small">
+            {sent.emailSent ? `✓ Invite emailed to ${sent.email}.` : `The email to ${sent.email} couldn't be sent.`} You can also send
+            them this link yourself (WhatsApp, chat):
+          </p>
+          <div className="copy-line">
+            <code>{sent.inviteUrl}</code>
+            <CopyButton text={sent.inviteUrl} label="Copy" />
+          </div>
+        </div>
+      )}
+      {error && <p className="error" role="alert" style={{ whiteSpace: 'pre-line' }}>{error}</p>}
+    </section>
+  );
 }
 
 // ---------------------------------------------------------------------------

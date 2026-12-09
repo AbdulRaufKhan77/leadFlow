@@ -6,6 +6,7 @@ import { env } from '../config/env.js';
 import { isAiEnabled, scoreLead, writeFollowUpEmail } from './ai.service.js';
 import { sendMail } from './mail.service.js';
 import { getCompany } from './company.service.js';
+import { aiLimitReached, releaseAiCall, reserveAiCall } from './aiUsage.service.js';
 
 const BATCH_SIZE = 10; // max events handled per poll
 const LOCK_MS = 60_000; // how long a claimed event is reserved for one worker
@@ -43,10 +44,26 @@ export async function createLeadEvents(lead, company) {
 }
 
 // POST /api/leads/:id/score: score again, e.g. after the requirements were edited.
+// If a score for this lead is already waiting, returns that one instead of queuing another,
+// so clicking "Score again" five times costs one AI call, not five.
 export async function queueLeadScore(companyId, leadId) {
   if (!isAiEnabled()) throw new AppError(409, 'AI_DISABLED', 'AI is off: set OPENAI_API_KEY in backend/.env');
   const exists = await Lead.exists({ _id: leadId, companyId });
   if (!exists) throw new AppError(404, 'NOT_FOUND', 'Lead not found');
+
+  const company = await getCompany(companyId);
+  if (await aiLimitReached(company)) {
+    throw new AppError(429, 'AI_LIMIT_REACHED', 'This month\'s AI limit is used up. Scoring starts again next month');
+  }
+
+  const waiting = await AutomationEvent.findOne({
+    companyId,
+    eventType: 'lead.score',
+    'data.leadId': String(leadId),
+    status: 'PENDING',
+  }).lean();
+  if (waiting) return waiting;
+
   return AutomationEvent.create({ eventId: randomUUID(), eventType: 'lead.score', companyId, data: { leadId: String(leadId) } });
 }
 
@@ -119,11 +136,27 @@ async function notifySales(event) {
   return `emailed ${company.salesEmails.join(', ')}`;
 }
 
+// Runs one AI call if the company has some of this month's allowance left; null if not.
+// A failed call is given back, since the job will retry it.
+async function withAiAllowance(company, call) {
+  if (!(await reserveAiCall(company))) return null;
+  try {
+    return await call();
+  } catch (err) {
+    await releaseAiCall(company);
+    throw err;
+  }
+}
+
+const AI_LIMIT_SKIP = 'skipped: monthly AI limit reached';
+
 async function handleLeadScore(event) {
   const lead = await findEventLead(event);
   if (!lead) return 'skipped: lead not found';
 
-  const result = await scoreLead(lead, await eventCompany(event));
+  const company = await eventCompany(event);
+  const result = await withAiAllowance(company, () => scoreLead(lead, company));
+  if (!result) return AI_LIMIT_SKIP;
   await Lead.updateOne({ _id: lead._id }, { $set: { aiScore: { ...result, scoredAt: new Date() } } });
   return `score ${result.score} (${result.label})`;
 }
@@ -136,7 +169,8 @@ async function handleFollowUp(event) {
   const skipReason = followUpSkipReason(lead, number, company);
   if (skipReason) return `skipped: ${skipReason}`;
 
-  const email = await writeFollowUpEmail(lead, number, company);
+  const email = await withAiAllowance(company, () => writeFollowUpEmail(lead, number, company));
+  if (!email) return AI_LIMIT_SKIP;
 
   // The AI call takes a few seconds; check again in case a salesperson got there first.
   const latest = await Lead.findById(lead._id).lean();

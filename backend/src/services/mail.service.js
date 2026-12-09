@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
+import { waitUntil } from '@vercel/functions';
 import { env } from '../config/env.js';
 
 // Outgoing email.
@@ -50,4 +51,13 @@ export async function sendMail({ to, subject, text, headers, fromName }) {
 // "LeadFlow <hello@leadflow.local>" -> "hello@leadflow.local"
 function mailFromAddress() {
   return env.mailFrom.match(/<([^>]+)>/)?.[1] ?? env.mailFrom.trim();
+}
+
+// Sends without making the request wait: the response goes out at once. Used where the time
+// an email takes must not reveal anything (e.g. "forgot password" for an unknown email).
+// On Vercel, waitUntil keeps the function alive until it's sent; elsewhere it does nothing.
+export function sendMailInBackground(mail) {
+  const sending = sendMail(mail).catch((err) => console.error(`[mail] background send failed: ${err.message}`));
+  waitUntil(sending);
+  return sending;
 }

@@ -46,3 +46,17 @@ export const loginRateLimit = createRateLimit({
   windowMinutes: 15,
   message: 'Too many login attempts.',
 });
+
+// "Forgot password" emails: stops someone from flooding an inbox.
+export const resetEmailRateLimit = createRateLimit({
+  max: 5,
+  windowMinutes: 15,
+  message: 'Too many reset requests.',
+});
+
+// Using a link (reset password, accept invite): slows down guessing tokens.
+export const linkRateLimit = createRateLimit({
+  max: 20,
+  windowMinutes: 15,
+  message: 'Too many attempts.',
+});

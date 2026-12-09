@@ -1,10 +1,10 @@
 import mongoose from 'mongoose';
 
 // Dashboard users. Each user belongs to one company and only sees that company's leads.
-// Created with `npm run create-company` (the owner) and `npm run create-user` (no public sign-up yet).
-//   owner  - the business owner
-//   member - a salesperson
-// Roles are stored now; the dashboard treats both the same until team management is built.
+// The owner is created with `npm run create-company`; teammates join through an invite
+// (Settings -> Team, models/Invite.js) or `npm run create-user`. No public sign-up yet.
+//   owner  - the business owner: settings, API key, team
+//   member - a salesperson: works the leads
 export const USER_ROLES = ['owner', 'member'];
 
 const userSchema = new mongoose.Schema(
@@ -17,6 +17,10 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: USER_ROLES, default: 'member' },
     lastLoginAt: { type: Date },
+    // "Forgot password": SHA-256 of the emailed reset token, valid until passwordResetExpiresAt.
+    // Only the newest link works; it's cleared once used.
+    passwordResetHash: { type: String, select: false },
+    passwordResetExpiresAt: { type: Date, select: false },
   },
   { timestamps: true, versionKey: false },
 );

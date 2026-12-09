@@ -53,6 +53,7 @@ Pick one:
 | `VITE_CONTACT_EMAIL` | Optional. The email the landing page's **Request access** button opens. Used at build time, so redeploy after changing it. Without it the button is hidden |
 | `CRON_SECRET` | A long random string, e.g. from `openssl rand -hex 32` |
 | `OPENAI_API_KEY` | Your OpenAI key (the account needs credits) |
+| `AI_MONTHLY_LIMIT` | Optional. AI calls per company per month, default `500` (`0` = no limit) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | Gmail: `smtp.gmail.com` / `465` / `true` |
 | `SMTP_USER` / `SMTP_PASS` | Your Gmail address / the App Password |
 | `MAIL_FROM` | `LeadFlow <your-address@gmail.com>`. It must be the address you log in with |

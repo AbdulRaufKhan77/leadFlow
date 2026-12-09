@@ -115,7 +115,7 @@ export default function LeadPage() {
           ) : (
             <p className="muted">Not scored yet.</p>
           )}
-          <button className="secondary" onClick={() => run(() => api(`/leads/${id}/score`, { method: 'POST' }), 'Re-scoring… refresh in a few seconds')}>
+          <button className="secondary" onClick={() => run(() => api(`/leads/${id}/score`, { method: 'POST' }).then(() => null), 'Re-scoring… refresh in a few seconds')}>
             Score again
           </button>
         </section>

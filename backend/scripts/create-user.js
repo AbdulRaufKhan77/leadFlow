@@ -1,4 +1,5 @@
-// Adds a dashboard user to an existing company (there's no invite flow yet).
+// Adds a dashboard user to an existing company. Usually the owner invites people from
+// Settings -> Team instead; this is for setting up by hand.
 //
 //   npm run create-user -- <email> "<name>" [owner|member] [company id]
 //

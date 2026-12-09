@@ -18,6 +18,10 @@ const companySchema = new mongoose.Schema(
     // Minutes after the lead arrived, one per follow-up. Default: after 1 day and after 3 days.
     followUpDelaysMinutes: { type: [Number], default: () => [1440, 4320] },
 
+    // Most AI calls (scores + follow-up emails) per calendar month. Empty = AI_MONTHLY_LIMIT
+    // from the environment. Set by the LeadFlow admin, not on the Settings page.
+    aiMonthlyLimit: { type: Number, min: 0 },
+
     // SHA-256 of the company's API key (X-API-Key header). The key itself is only shown once,
     // when it's created, so a database leak doesn't leak working keys.
     apiKeyHash: { type: String, unique: true, sparse: true },

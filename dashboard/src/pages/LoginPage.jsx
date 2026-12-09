@@ -37,7 +37,10 @@ export default function LoginPage() {
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="primary" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
-        <Link className="login-back" to="/">← Back to home</Link>
+        <div className="login-links">
+          <Link to="/">← Back to home</Link>
+          <Link to="/forgot-password">Forgot password?</Link>
+        </div>
       </form>
     </div>
   );

@@ -1,8 +1,9 @@
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { useAuth } from './auth.jsx';
 import Layout from './components/Layout.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import LandingPage from './pages/LandingPage.jsx';
+import { AcceptInvitePage, ForgotPasswordPage, ResetPasswordPage } from './pages/AccountPages.jsx';
 import HomePage from './pages/HomePage.jsx';
 import LeadsPage from './pages/LeadsPage.jsx';
 import AddLeadPage from './pages/AddLeadPage.jsx';
@@ -10,8 +11,15 @@ import LeadPage from './pages/LeadPage.jsx';
 import StatsPage from './pages/StatsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 
+// Pages opened from an email link: the same whether someone is logged in or not.
+const ACCOUNT_PAGES = { '/forgot-password': ForgotPasswordPage, '/reset-password': ResetPasswordPage, '/accept-invite': AcceptInvitePage };
+
 export default function App() {
   const { user } = useAuth();
+  const { pathname } = useLocation();
+
+  const AccountPage = ACCOUNT_PAGES[pathname];
+  if (AccountPage && user !== undefined) return <AccountPage />;
 
   if (user === undefined) return <div className="center muted">Loading…</div>;
   // Logged out: the landing page at /, and the login form everywhere else, so a link to

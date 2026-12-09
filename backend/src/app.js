@@ -13,6 +13,7 @@ import unsubscribeRoutes from './routes/unsubscribe.routes.js';
 import authRoutes from './routes/auth.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import settingsRoutes from './routes/settings.routes.js';
+import teamRoutes from './routes/team.routes.js';
 import cronRoutes from './routes/cron.routes.js';
 import hostedFormRoutes from './routes/hostedForm.routes.js';
 import { demoApiRoutes, demoPageRoutes } from './routes/demo.routes.js';
@@ -39,6 +40,7 @@ export function createApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/dashboard', dashboardRoutes); // logged-in user or API key
   app.use('/api/settings', settingsRoutes); // view: anyone in the company; change: owner
+  app.use('/api/team', teamRoutes); // view: anyone in the company; invite/remove: owner
   app.use('/api/forms', formRoutes); // public: website forms (form key in the URL)
   app.use('/api/leads', leadRoutes); // logged-in user or the company's API key
   app.use('/api/automation-events', automationRoutes); // logged-in user or the company's API key

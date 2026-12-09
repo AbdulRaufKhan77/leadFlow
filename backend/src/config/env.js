@@ -47,6 +47,9 @@ export const env = {
   openaiApiKey: process.env.OPENAI_API_KEY || '',
   openaiModel: process.env.OPENAI_MODEL || 'gpt-5.4-mini',
   openaiBaseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''),
+  // Most AI calls (scores + follow-up emails) per company per month. 0 = no limit.
+  // A company's own aiMonthlyLimit (set in the database) overrides it.
+  aiMonthlyLimit: Number(process.env.AI_MONTHLY_LIMIT || 500),
   // Starting values for a company's settings, used by `npm run migrate:companies` (your first
   // company) and `npm run demo:reset` (the demo company). After that, each company changes its
   // own on the dashboard's Settings page; these are not read while the server runs.
@@ -94,6 +97,10 @@ function parseNumberList(text) {
     throw new Error(`FOLLOW_UP_DELAYS_MINUTES must be a comma-separated list of numbers > 0, got "${text}"`);
   }
   return values;
+}
+
+if (!Number.isInteger(env.aiMonthlyLimit) || env.aiMonthlyLimit < 0) {
+  throw new Error('AI_MONTHLY_LIMIT must be a whole number >= 0 (0 = no limit)');
 }
 
 if (!Number.isFinite(env.duplicateWindowHours) || env.duplicateWindowHours < 0) {

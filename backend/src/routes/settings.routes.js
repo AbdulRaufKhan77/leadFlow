@@ -6,6 +6,7 @@ import { requireAuth, requireOwner } from '../middleware/auth.middleware.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { isAiEnabled } from '../services/ai.service.js';
 import * as companyService from '../services/company.service.js';
+import { aiUsage } from '../services/aiUsage.service.js';
 
 // The logged-in user's company settings. Everyone in the company can see them;
 // only the owner can change them or make a new API key.
@@ -31,18 +32,23 @@ const settingsBody = z
   })
   .partial();
 
-// GET /api/settings -> { data: settings, aiEnabled }
+// What GET and PATCH return. aiUsage: { used, limit, month } AI calls this month (limit 0 = none).
+async function settingsResponse(company) {
+  return { data: companyService.settingsView(company, env.publicBaseUrl), aiEnabled: isAiEnabled(), aiUsage: await aiUsage(company) };
+}
+
+// GET /api/settings -> { data: settings, aiEnabled, aiUsage }
 router.get('/', async (req, res) => {
   const company = await companyService.getCompany(req.user.companyId);
   if (!company) throw new AppError(404, 'NOT_FOUND', 'Company not found');
-  res.json({ data: companyService.settingsView(company, env.publicBaseUrl), aiEnabled: isAiEnabled() });
+  res.json(await settingsResponse(company));
 });
 
 // PATCH /api/settings (owner) { name?, description?, salesEmails?, followUpsEnabled?, followUpDelaysMinutes? }
 // Follow-up changes apply to new leads. Turning follow-ups off also stops the ones already planned.
 router.patch('/', requireOwner, validate({ body: settingsBody }), async (req, res) => {
   const company = await companyService.updateSettings(req.user.companyId, req.validated.body);
-  res.json({ data: companyService.settingsView(company, env.publicBaseUrl), aiEnabled: isAiEnabled() });
+  res.json(await settingsResponse(company));
 });
 
 // POST /api/settings/api-key (owner) -> { data: { apiKey } }. The old key stops working at once.

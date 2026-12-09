@@ -28,6 +28,12 @@ export function AuthProvider({ children }) {
     setDemoMode(Boolean(res.demoMode));
   }, []);
 
+  // After joining through an invite: the server already set the cookie and sent the user.
+  const signedIn = useCallback((res) => {
+    setUser(res.data);
+    setDemoMode(Boolean(res.demoMode));
+  }, []);
+
   // Reload the user, e.g. after the company was renamed in Settings (the header shows its name).
   const refreshUser = useCallback(async () => {
     const res = await api('/auth/me');
@@ -39,7 +45,7 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
-  return <AuthContext.Provider value={{ user, demoMode, login, logout, refreshUser }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, demoMode, login, logout, refreshUser, signedIn }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
