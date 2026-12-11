@@ -154,8 +154,10 @@ async function chatJson({ system, user, schemaName, schema, validator }) {
 
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail = body?.error?.message ?? 'no error details';
-    throw new Error(`OpenAI responded ${response.status}: ${detail.slice(0, 300)}`);
+    // OpenAI sends { error }, Gemini's OpenAI-compatible endpoint sends [{ error }].
+    const error = Array.isArray(body) ? body[0]?.error : body?.error;
+    const detail = error?.message ?? 'no error details';
+    throw new Error(`AI provider responded ${response.status}: ${detail.slice(0, 300)}`);
   }
 
   const choice = body?.choices?.[0];
